@@ -1176,7 +1176,7 @@
       jsonFile: 'uebung-2-krankenhaus.json',
       // Übung 2: wichtige Wörter hervorgehoben, Kardinalitäten vorgegeben (ab Übung 3 nur noch im Text)
       szenario: `<p>Ein Krankenhaus soll nachvollziehen können, welche Ärzte welche Patienten betreuen, auf welcher Station ein Patient liegt und welcher Arzt eine Station leitet.</p>
-        <p>Für die Entitätsklasse <strong>„Patient“</strong> werden <strong>„Versicherungsnummer“</strong>, <strong>„Name“</strong>, <strong>„Geburtsdatum“</strong> und <strong>„Adresse“</strong> gespeichert, für <strong>„Arzt“</strong> <strong>„Personalnummer“</strong>, <strong>„Name“</strong> und <strong>„Fachbereich“</strong>, für <strong>„Station“</strong> <strong>„Stationscode“</strong>, <strong>„Name“</strong> und <strong>„Bettenzahl“</strong>. Primärschlüssel sind die Versicherungsnummer, die Personalnummer und der Stationscode.</p>
+        <p>Für die Entitätsklasse <strong>„Patient“</strong> werden <strong>„Versicherungsnummer“</strong>, <strong>„Name“</strong>, <strong>„Geburtsdatum“</strong> und <strong>„Adresse“</strong> gespeichert, für <strong>„Arzt“</strong> <strong>„Personalnummer“</strong>, <strong>„Name“</strong> und <strong>„Fachbereich“</strong>, für <strong>„Station“</strong> <strong>„Stationscode“</strong>, <strong>„Name“</strong> und <strong>„Bettenanzahl“</strong>. Primärschlüssel sind die Versicherungsnummer, die Personalnummer und der Stationscode.</p>
         <p>Lege diese Beziehungen mit ihren Kardinalitäten an:</p>
         <ul>
           <li><strong>„liegt auf“</strong>: Patient <strong>n : 1</strong> Station – ein Patient liegt auf genau einer Station, eine Station nimmt viele Patienten auf.</li>
@@ -1188,7 +1188,7 @@
         attributes: {
           Patient: ['Versicherungsnummer', 'Name', 'Geburtsdatum', 'Adresse'],
           Arzt: ['Personalnummer', 'Name', 'Fachbereich'],
-          Station: ['Stationscode', 'Name', 'Bettenzahl'],
+          Station: ['Stationscode', 'Name', 'Bettenanzahl'],
         },
         primaryKeys: { Patient: 'Versicherungsnummer', Arzt: 'Personalnummer', Station: 'Stationscode' },
         relationships: [
@@ -1202,7 +1202,7 @@
       title: 'Bibliothek',
       jsonFile: 'uebung-3-bibliothek.json',
       szenario: `<p>Eine Stadtbibliothek möchte ihren Bestand und die Ausleihe so organisieren, dass nicht nur Titel, sondern auch einzelne physische Exemplare sauber nachverfolgt werden können. Mitglieder sollen mit ihrer Mitgliedsnummer eindeutig erfasst werden; zusätzlich werden Name, Adresse und Telefonnummer gespeichert. Bücher werden über ihre ISBN identifiziert, außerdem sollen Titel, Autor und Erscheinungsjahr festgehalten werden. Da ein Buch mehrfach im Regal stehen kann, braucht jedes konkrete Exemplar eine eigene Inventarnummer; zu jedem Exemplar werden außerdem Anschaffungsdatum und Zustand dokumentiert.</p>
-        <p>Wenn ein Mitglied ein Exemplar ausleiht, soll dies über einen eigenen Ausleihe-Vorgang laufen. Für jede Ausleihe gibt es daher eine Ausleihnummer sowie die Angaben Ausleihdatum, Fälligkeitsdatum und Rückgabedatum. Aus dem Modell soll hervorgehen, dass ein Buch viele Exemplare haben kann, ein Exemplar aber immer genau zu einem Buch gehört (ist Exemplar von). Ebenso kann ein Mitglied im Laufe der Zeit mehrere Ausleihen auslösen, während jede einzelne Ausleihe genau einem Mitglied zugeordnet ist (leiht aus). Auch ein Exemplar kann mehrfach ausgeliehen werden, jede konkrete Ausleihe bezieht sich jedoch immer auf genau ein Exemplar (wird ausgeliehen in). Außerdem kann ein Mitglied viele Bücher vormerken, und ein Buch kann von vielen Mitgliedern vorgemerkt werden (merkt vor).</p>`,
+        <p>Wenn ein Mitglied ein Exemplar ausleiht, soll dies über einen eigenen Ausleihe-Vorgang laufen. Für jede Ausleihe gibt es daher eine Ausleihnummer sowie die Angaben Ausleihdatum, Fälligkeitsdatum und Rückgabedatum. Aus dem Modell soll hervorgehen, dass ein Buch viele Exemplare haben kann, ein Exemplar aber immer genau zu einem Buch gehört (gehört zu). Ebenso kann ein Mitglied im Laufe der Zeit mehrere Ausleihen auslösen, während jede einzelne Ausleihe genau einem Mitglied zugeordnet ist (leiht aus). Auch ein Exemplar kann mehrfach ausgeliehen werden, jede konkrete Ausleihe bezieht sich jedoch immer auf genau ein Exemplar (wird ausgeliehen in). Außerdem kann ein Mitglied viele Bücher vormerken, und ein Buch kann von vielen Mitgliedern vorgemerkt werden (merkt vor).</p>`,
       masterlösung: {
         entities: ['Mitglied', 'Buch', 'Exemplar', 'Ausleihe'],
         attributes: {
@@ -1218,7 +1218,7 @@
           Ausleihe: 'Ausleihnummer',
         },
         relationships: [
-          { name: 'ist Exemplar von', from: 'Exemplar', to: 'Buch', cardinality: 'n:1' },
+          { name: 'gehört zu', from: 'Exemplar', to: 'Buch', cardinality: 'n:1' },
           { name: 'leiht aus', from: 'Mitglied', to: 'Ausleihe', cardinality: '1:n' },
           { name: 'wird ausgeliehen in', from: 'Exemplar', to: 'Ausleihe', cardinality: '1:n' },
           { name: 'merkt vor', from: 'Mitglied', to: 'Buch', cardinality: 'n:m' },
@@ -2594,7 +2594,7 @@
 
   // Beziehungen sind Verben: Grundform und – bei trennbaren Verben – das zusammengesetzte Wort zählen mit:
   // „bestreitet“ → bestreiten, „gehört zu“ → gehört, gehören, „nimmt teil an“ → teilnehmen, teilnimmt,
-  // „führt durch“ → durchführen. Bei Hilfsverben („ist Exemplar von“, „hat Hilfskraft“) nur die Wortgruppe,
+  // „führt durch“ → durchführen. Bei Hilfsverben („hat Hilfskraft“) nur die Wortgruppe,
   // sonst würde jedes „ist“ markiert. ponytail: Liste unregelmäßiger Verben statt Grammatik.
   const UNREGELMAESSIG = {
     nimmt: 'nehmen',
@@ -2741,7 +2741,7 @@
     const elemente = textmarkerElemente(spec);
     const woerter = woerterVerpacken(container);
 
-    // Bestes Element für ein Wort: längste Wortgruppe zuerst („ist Exemplar von“ vor „Exemplar“),
+    // Bestes Element für ein Wort: längste Wortgruppe zuerst („hat Hilfskraft“ vor „Hilfskraft“),
     // dann der genaue Name („Spieler“ vor „Spiel“ + er)
     function elementBei(i) {
       let bestes = null;
