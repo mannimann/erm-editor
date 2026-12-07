@@ -413,9 +413,12 @@
 
   const zeileText = (z) => `${z.ok ? '✓' : '✗'} ${z.text}${!z.ok && z.fehlt ? ` – ${z.fehlt}` : ''}`;
 
-  function feedbackText(titel, punkte) {
+  // nurFehler: je Gruppe nur der Stand („Entitätsklassen (3/3)“) und die ✗-Zeilen; eigene Punkte bleiben alle
+  function feedbackText(titel, punkte, nurFehler = false) {
     const teile = [`Feedback: ${titel}`];
-    punkte.gruppen.forEach((g) => teile.push([gruppenTitel(g), ...g.map(zeileText)].join('\n')));
+    punkte.gruppen.forEach((g) =>
+      teile.push([gruppenTitel(g), ...g.filter((z) => !nurFehler || !z.ok).map(zeileText)].join('\n')),
+    );
     const zusaetzlich = punkte.zusaetzlich.filter((z) => z.an);
     if (zusaetzlich.length) teile.push(['Zusätzlich im Modell', ...zusaetzlich.map((z) => `• ${z.text}`)].join('\n'));
     if (punkte.eigene.length) teile.push(['Weitere Punkte', ...punkte.eigene.map(zeileText)].join('\n'));
@@ -778,7 +781,11 @@
     zurueckKnopf.disabled = zurueck < 0;
     zurueckKnopf.title = 'Vorige Abgabe';
     fuss.append(zurueckKnopf, wo);
-    if (reiter === 3) fuss.appendChild(knopf('📋 Feedback kopieren', 'rel-btn primary', feedbackKopieren));
+    if (reiter === 3)
+      fuss.append(
+        knopf('📋 Feedback kopieren', 'rel-btn primary', () => feedbackKopieren()),
+        knopf('📋 Nur Fehler kopieren', 'rel-btn', () => feedbackKopieren(true)),
+      );
     fuss.appendChild(
       vor >= 0
         ? knopf('Nächste Abgabe ▶', 'rel-btn', () => zeigen(vor))
@@ -921,10 +928,10 @@
     return isNaN(d) ? iso : d.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
   };
 
-  async function feedbackKopieren() {
+  async function feedbackKopieren(nurFehler = false) {
     const a = korrektur?.abgaben[korrektur.index];
     if (!a?.punkte) return;
-    const t = feedbackText(korrektur.sz.titel, a.punkte);
+    const t = feedbackText(korrektur.sz.titel, a.punkte, nurFehler);
     try {
       await navigator.clipboard.writeText(t);
       window.App.showTopToast('Feedback kopiert – jetzt in die Korrektur (z. B. LernSax) einfügen.');

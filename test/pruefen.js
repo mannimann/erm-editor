@@ -1145,6 +1145,10 @@ pruefe('Prüfung: Korrekturliste ERM – Musterlösung alles ✓, leer alles ✗
   p.zusaetzlich.forEach((z) => (z.an = true));
   text = Pruefung.feedbackText(sz.titel, p);
   assert(/Zusätzlich im Modell\n• Entitätsklasse „Rechnung“/.test(text), text);
+  // nur Fehler: Stand je Gruppe bleibt, ✓-Zeilen fallen weg
+  text = Pruefung.feedbackText(sz.titel, p, true);
+  assert(/Entitätsklassen \((\d+)\/\1\)/.test(text) && !/✓/.test(text) && /✗ /.test(text), text);
+  assert(/Zusätzlich im Modell/.test(text), text);
   context.AppState = { state: { nodes: [], edges: [] } };
   assert(alle(Pruefung.punkteBerechnen(sz)).every((z) => !z.ok), 'leere Abgabe');
 });
