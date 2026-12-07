@@ -2040,7 +2040,9 @@ document.addEventListener('DOMContentLoaded', () => {
       currentTarget = target;
       const captured = target;
       showTimer = setTimeout(() => {
-        if (currentTarget !== captured) return;
+        // Inzwischen neu gezeichnet (z. B. Klick auf eine Checkbox baut die Liste neu): Ein Element ohne Platz im
+        // Dokument hätte die Position 0/0, der Tooltip stünde oben links
+        if (currentTarget !== captured || !captured.isConnected) return;
         try {
           positionTooltipFor(captured);
         } catch (e) {
