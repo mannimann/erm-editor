@@ -4720,6 +4720,31 @@ body.korrektur-ziehen #korrektur-leiste {
   background: rgba(148, 163, 184, 0.15);
 }
 
+/* Zusätzlich im Modell: neutral, Haken dahinter = ins Feedback */
+.korrektur-extra {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: #e2e8f0;
+  font-size: 0.8rem;
+  cursor: pointer;
+  break-inside: avoid;
+}
+
+/* Zweite Zeile im Reiter links, z. B. „(2 ins Feedback)“ */
+.korrektur-unter {
+  display: block;
+  font-style: italic;
+  opacity: 0.75;
+}
+
+.korrektur-extra:hover {
+  background: rgba(148, 163, 184, 0.15);
+}
+
 .korrektur-reihe {
   display: flex;
   align-items: center;

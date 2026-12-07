@@ -1919,6 +1919,9 @@ document.addEventListener('DOMContentLoaded', () => {
         // Neu geladen: den zuletzt offenen Lernpfad wieder öffnen, die Seitenleiste wie zuvor
         const id = gespeicherteAnsicht.lernpfad;
         if (id && lernpfadVon(id)) await startLernpfadFlow(id, true);
+        // Korrektur bzw. Erstellen war offen: wieder dort weitermachen
+        if (gespeicherteAnsicht.leiste === 'korrektur') await window.Pruefung?.korrekturOeffnen?.();
+        else if (gespeicherteAnsicht.leiste === 'erstellen') window.Szenario?.panelOeffnen?.();
         seitenleisteFest = undefined;
         requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove('ansicht-laden')));
         return;
@@ -2126,6 +2129,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // ---- Aufgabe Panel Rendering ----
 window.App = {
+  ansichtMerken, // offene Leiste (korrektur, erstellen) für das Neuladen merken
   _suppressAufgabeCheckUntil: 0,
   _lockWarningCooldownUntil: 0,
 

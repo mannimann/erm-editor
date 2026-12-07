@@ -682,6 +682,7 @@
     if (window.Lernpfad?.state?.lernpfadAktiv) window.Lernpfad.hidePanel();
     titelVorher = document.getElementById('app-title').innerHTML;
     document.body.classList.add('erstellen');
+    window.App.ansichtMerken({ leiste: 'erstellen' });
     window.dispatchEvent(new Event('resize'));
     const { aktiv } = entwuerfe();
     if (aktiv) entwurfLaden(aktiv);
@@ -709,6 +710,7 @@
     if (!offen()) return;
     window.AppState.modellPlatzSetzen(null);
     document.body.classList.remove('erstellen');
+    window.App.ansichtMerken({ leiste: null });
     document.getElementById('app-title').innerHTML = titelVorher;
     window.dispatchEvent(new Event('resize'));
   }

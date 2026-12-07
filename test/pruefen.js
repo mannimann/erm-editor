@@ -1138,15 +1138,14 @@ pruefe('Prüfung: Korrekturliste ERM – Musterlösung alles ✓, leer alles ✗
   const falsch = alle(p).filter((z) => !z.ok);
   assert(falsch.length >= 1 && falsch.every((z) => z.art === 'Kardinalitäten' && /gezeichnet/.test(z.fehlt)), 'nur Kardinalität');
   assert(p.zusaetzlich.some((z) => /Rechnung/.test(z.text)), 'Rechnung zusätzlich');
-  let text = Pruefung.feedbackText(sz.titel, p);
-  assert(/^Feedback: /.test(text) && /Beziehungen \(\d+\/\d+\) · Kardinalitäten/.test(text), text);
+  let text = Pruefung.feedbackText(p);
+  assert(/^Entitätsklassen \(/.test(text) && /Beziehungen \(\d+\/\d+\) · Kardinalitäten/.test(text), text);
   // Zusätzliches kommt nur auf Wunsch der Lehrkraft ins Feedback
   assert(/✗ „.*“: .* – gezeichnet/.test(text) && !/Zusätzlich im Modell/.test(text), text);
   p.zusaetzlich.forEach((z) => (z.an = true));
-  text = Pruefung.feedbackText(sz.titel, p);
-  assert(/Zusätzlich im Modell\n• Entitätsklasse „Rechnung“/.test(text), text);
+  assert(/Zusätzlich im Modell\n• Entitätsklasse „Rechnung“/.test(Pruefung.feedbackText(p)), 'angehakt');
   // nur Fehler: Stand je Gruppe bleibt, ✓-Zeilen fallen weg
-  text = Pruefung.feedbackText(sz.titel, p, true);
+  text = Pruefung.feedbackText(p, true);
   assert(/Entitätsklassen \((\d+)\/\1\)/.test(text) && !/✓/.test(text) && /✗ /.test(text), text);
   assert(/Zusätzlich im Modell/.test(text), text);
   context.AppState = { state: { nodes: [], edges: [] } };

@@ -414,8 +414,8 @@
   const zeileText = (z) => `${z.ok ? '✓' : '✗'} ${z.text}${!z.ok && z.fehlt ? ` – ${z.fehlt}` : ''}`;
 
   // nurFehler: je Gruppe nur der Stand („Entitätsklassen (3/3)“) und die ✗-Zeilen; eigene Punkte bleiben alle
-  function feedbackText(titel, punkte, nurFehler = false) {
-    const teile = [`Feedback: ${titel}`];
+  function feedbackText(punkte, nurFehler = false) {
+    const teile = [];
     punkte.gruppen.forEach((g) =>
       teile.push([gruppenTitel(g), ...g.filter((z) => !nurFehler || !z.ok).map(zeileText)].join('\n')),
     );
@@ -532,6 +532,7 @@
       const titel = document.getElementById('app-title');
       korrektur.titelVorher = titel.innerHTML;
       document.body.classList.add('korrektur');
+      window.App.ansichtMerken({ leiste: 'korrektur' });
       window.dispatchEvent(new Event('resize')); // Aufgabenleiste endet vor der Seitenleiste
     }
     if (dateien.length) await dateienLesen(dateien);
@@ -552,6 +553,7 @@
     korrektur = null;
     hoeheZuruecksetzen();
     document.body.classList.remove('korrektur');
+    window.App.ansichtMerken({ leiste: null });
     window.dispatchEvent(new Event('resize'));
   }
 
@@ -839,6 +841,20 @@
       reihe.append(b, weg);
       return reihe;
     };
+    // Zusätzlich im Modell: neutral, der Haken dahinter heißt „ins Feedback“ (nicht ✓ richtig)
+    const extraZeile = (z) => {
+      const reihe = el('label', 'korrektur-extra');
+      const haken = el('input');
+      haken.type = 'checkbox';
+      haken.checked = z.an;
+      haken.title = 'Ins Feedback';
+      haken.addEventListener('change', () => {
+        z.an = haken.checked;
+        neuZeichnen();
+      });
+      reihe.append(el('span', '', z.text), haken);
+      return reihe;
+    };
     // Eigene Punkte und Anmerkung: je ein eigener Abschnitt
     const eigeneSeite = (ziel) => {
       if (punkte.eigene.length) {
@@ -892,6 +908,7 @@
       spalten.append(...zeilen());
       ziel.appendChild(spalten);
     };
+    const extraAn = punkte.zusaetzlich.filter((z) => z.an).length;
     const abschnitte = [
       ...punkte.gruppen.map((g) => ({
         key: g[0].art,
@@ -903,11 +920,11 @@
         ? [
             {
               key: 'zusaetzlich',
-              titel: `Zusätzlich im Modell (${punkte.zusaetzlich.filter((z) => z.an).length}/${punkte.zusaetzlich.length})`,
-              hinweis: 'Steht in der Abgabe, aber nicht in der Lösung. ✓ = kommt ins Feedback.',
-              seite: zeilenSeite(() =>
-                punkte.zusaetzlich.map((z) => zeile({ text: z.text, ok: z.an }, () => (z.an = !z.an))),
-              ),
+              titel: `Zusätzlich im Modell (${punkte.zusaetzlich.length})`,
+              unter: extraAn ? `(${extraAn} ins Feedback)` : '',
+              hinweis:
+                'Steht in der Abgabe, aber nicht in der Lösung – weder richtig noch falsch. Mit Haken kommt es ins Feedback.',
+              seite: zeilenSeite(() => punkte.zusaetzlich.map(extraZeile)),
             },
           ]
         : []),
@@ -936,6 +953,7 @@
         korrektur.abschnitt = a.key;
         zeichnen();
       });
+      if (a.unter) b.appendChild(el('span', 'korrektur-unter', a.unter));
       b.setAttribute('role', 'tab');
       b.setAttribute('aria-selected', String(i === nr));
       b.dataset.key = a.key;
@@ -958,7 +976,7 @@
   async function feedbackKopieren(nurFehler = false) {
     const a = korrektur?.abgaben[korrektur.index];
     if (!a?.punkte) return;
-    const t = feedbackText(korrektur.sz.titel, a.punkte, nurFehler);
+    const t = feedbackText(a.punkte, nurFehler);
     try {
       await navigator.clipboard.writeText(t);
       window.App.showTopToast('Feedback kopiert.');
