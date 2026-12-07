@@ -131,6 +131,11 @@
     return !!window.Lernpfad?.state?.lernpfadAktiv && !!window.Lernpfad.getLernpfad?.()?.nurKardinalitaeten;
   }
 
+  // Korrektur: Das Modell ist gesperrt, verschieben und anordnen darf die Lehrkraft trotzdem
+  function nurAnordnen() {
+    return !!window.Lernpfad?.state?.lernpfadAktiv && !!window.Lernpfad.getLernpfad?.()?.korrektur;
+  }
+
   function istFest(node) {
     return !!node?.vorgegeben && nurKardinalitaeten();
   }
@@ -2138,7 +2143,7 @@
     const beimKlickAnordnen = (knopf, anordnen) =>
       knopf?.addEventListener('click', () => {
         hideContextMenu();
-        if (S().diagramLocked) {
+        if (S().diagramLocked && !nurAnordnen()) {
           window.App?.showLockedWarning?.();
           return;
         }
@@ -2373,7 +2378,7 @@
       if (!node) return;
       e.stopPropagation();
       hideContextMenu();
-      if (S().diagramLocked) {
+      if (S().diagramLocked && !nurAnordnen()) {
         window.App?.showLockedWarning?.();
         return;
       }
@@ -2386,6 +2391,10 @@
         lastMousedownNodeId = null;
         lastMousedownTime = 0;
         e.preventDefault();
+        if (S().diagramLocked) {
+          window.App?.showLockedWarning?.();
+          return;
+        }
         // For relationships: open the edit modal on double-click instead of inline rename
         if (node.type === 'relationship') {
           openRelationshipModal(node.id);
@@ -2404,7 +2413,7 @@
 
       selectNodeFn(node.id);
 
-      if (e.pointerType !== 'mouse') {
+      if (e.pointerType !== 'mouse' && !S().diagramLocked) {
         // renderAll() ersetzt den Knoten beim Ziehen; implizites Capture würde dabei verloren gehen
         if (e.target.hasPointerCapture?.(e.pointerId)) e.target.releasePointerCapture(e.pointerId);
         const { clientX, clientY } = e;
