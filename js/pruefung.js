@@ -654,7 +654,10 @@
     if (!leiste) return;
     // Scrollstand behalten, solange Reiter und Abschnitt gleich bleiben (Korrigieren: nur rechts gescrollt)
     const scrollBox = () => leiste.querySelector('.korrektur-inhalt') || leiste.querySelector('.lk-seiten');
-    const scroll = scrollBox() && `${korrektur?.reiter}|${korrektur?.abschnitt}` === korrektur?.gezeichnet ? scrollBox().scrollTop : 0;
+    const scroll =
+      scrollBox() && `${korrektur?.reiter}|${korrektur?.abschnitt}` === korrektur?.gezeichnet
+        ? scrollBox().scrollTop
+        : 0;
     leiste.innerHTML = '';
     if (!korrektur) return;
     const { sz, abgaben, index, meldungen } = korrektur;
@@ -711,11 +714,7 @@
         seite.appendChild(zeile);
       } else {
         seite.append(
-          el(
-            'p',
-            'lk-hinweis',
-            'Die Datei „….lehrer.erm-szenario.json“, gespeichert beim Erstellen der Prüfung.',
-          ),
+          el('p', 'lk-hinweis', 'Die Datei „….lehrer.erm-szenario.json“, gespeichert beim Erstellen der Prüfung.'),
           knopf('⬆ Lösungsdatei wählen', 'rel-btn primary', dateiWaehlen),
         );
       }
@@ -900,7 +899,10 @@
         seite: anmerkungSeite,
       },
     ];
-    const nr = Math.max(0, abschnitte.findIndex((a) => a.key === korrektur.abschnitt));
+    const nr = Math.max(
+      0,
+      abschnitte.findIndex((a) => a.key === korrektur.abschnitt),
+    );
     const reiter = el('div', 'korrektur-abschnitte');
     reiter.setAttribute('role', 'tablist');
     reiter.setAttribute('aria-orientation', 'vertical');
@@ -934,7 +936,7 @@
     const t = feedbackText(korrektur.sz.titel, a.punkte, nurFehler);
     try {
       await navigator.clipboard.writeText(t);
-      window.App.showTopToast('Feedback kopiert – jetzt in die Korrektur (z. B. LernSax) einfügen.');
+      window.App.showTopToast('Feedback kopiert.');
     } catch (_e) {
       window.App.showAppModal({ title: 'Feedback', message: t, mode: 'alert', confirmLabel: 'Schließen' });
     }
