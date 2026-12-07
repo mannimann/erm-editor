@@ -477,6 +477,29 @@
       .filter((k) => /(:|lernpfad-)korrektur-/.test(k))
       .forEach((k) => localStorage.removeItem(k));
 
+  // Eine Abgabe aus der Liste nehmen; war sie gerade offen, wird sie auch aus dem Diagramm genommen
+  async function abgabeEntfernen(i) {
+    const a = korrektur.abgaben[i];
+    const ja = await window.App.showAppModal({
+      title: 'Abgabe entfernen',
+      message: `„${a.abgabe.name || a.datei}“ aus der Liste entfernen? Deine Korrekturliste dazu geht verloren. Die Datei auf deinem Rechner bleibt.`,
+      mode: 'confirm',
+      confirmLabel: 'Entfernen',
+    });
+    if (!ja || korrektur?.abgaben[i] !== a) return;
+    korrektur.abgaben.splice(i, 1);
+    if (i === korrektur.index) {
+      const L = window.Lernpfad;
+      if (L.getLernpfad()?.korrektur && L.state.lernpfadAktiv) L.hidePanel();
+      kopienLoeschen();
+      korrektur.index = -1;
+      document.getElementById('app-title').innerHTML = korrektur.titelVorher;
+    } else if (i < korrektur.index) korrektur.index--;
+    korrektur.meldungen = [];
+    korrekturSpeichern();
+    zeichnen();
+  }
+
   async function korrekturLoeschen() {
     const was = await window.App.showAppModal({
       title: 'Gespeicherte Korrektur löschen',
@@ -536,7 +559,6 @@
   async function dateienLesen(dateien) {
     korrektur.meldungen = [];
     const neu = [];
-    let ziel = -1;
     for (const { name, daten } of dateien) {
       if (daten?.format === window.Szenario.FORMAT) {
         const { sz, fehler } = window.Szenario.pruefeSzenario(daten);
@@ -551,20 +573,19 @@
         const roh = JSON.stringify(daten);
         const doppelt = korrektur.abgaben.findIndex((a) => JSON.stringify(a.daten) === roh);
         if (fehler) korrektur.meldungen.push(`„${name}“: ${fehler}`);
-        else if (doppelt >= 0 || neu.some((a) => JSON.stringify(a.daten) === roh)) {
+        else if (doppelt >= 0 || neu.some((a) => JSON.stringify(a.daten) === roh))
           korrektur.meldungen.push(`„${name}“ ist schon in der Liste.`);
-          ziel = Math.max(ziel, doppelt);
-        } else neu.push({ datei: name, daten, abgabe, punkte: null, kopiert: false });
+        else neu.push({ datei: name, daten, abgabe, punkte: null, kopiert: false });
       } else {
         korrektur.meldungen.push(`„${name}“ ist weder eine Lösungsdatei noch eine Abgabe des ERM-Editors.`);
       }
     }
     korrektur.abgaben.push(...neu);
     korrekturSpeichern();
-    // Die erste neue Abgabe zeigen, sonst die schon vorhandene, sonst weiter wie zuletzt
-    if (neu.length) ziel = korrektur.abgaben.length - neu.length;
-    else if (ziel < 0) ziel = korrektur.index >= 0 ? korrektur.index : korrektur.letzte;
-    if (korrektur.sz && ziel >= 0 && passt(korrektur.abgaben[ziel])) await zeigen(ziel);
+    // Mit Abgaben bleibt die Liste stehen, gewählt wird von Hand; nur eine Lösungsdatei: weiter wie zuletzt
+    const ziel = korrektur.index >= 0 ? korrektur.index : korrektur.letzte;
+    const nurLoesung = dateien.every(({ daten }) => daten?.format === window.Szenario.FORMAT);
+    if (nurLoesung && korrektur.sz && passt(korrektur.abgaben[ziel])) await zeigen(ziel);
     else {
       korrektur.reiter = korrektur.sz ? 2 : 1;
       zeichnen();
@@ -735,24 +756,30 @@
             b.title = 'Gehört zu einer anderen Prüfung (anderer Titel oder Text)';
             b.textContent += ' · ⚠ andere Prüfung';
           }
-          liste.appendChild(b);
+          const weg = knopf('🗑', 'lk-gefahr', () => abgabeEntfernen(i));
+          weg.title = 'Abgabe aus der Liste entfernen';
+          weg.setAttribute('aria-label', `${b.textContent} aus der Liste entfernen`);
+          const eintrag = el('div', 'korrektur-eintrag');
+          eintrag.append(b, weg);
+          liste.appendChild(eintrag);
         });
         seite.appendChild(liste);
       }
-      const zeile = el('div', 'lk-knoepfe');
-      zeile.append(
+      // Wählen unten links, unter der Liste
+      const fuss = el('div', 'lk-fuss lk-fuss-links');
+      fuss.append(
         knopf('⬆ Abgaben wählen', `rel-btn${sz && !abgaben.length ? ' primary' : ''}`, dateiWaehlen),
         el('span', 'lk-hinweis', 'Eine oder mehrere „….erm-abgabe.json“ – oder Dateien einfach ins Fenster ziehen.'),
       );
-      seite.appendChild(zeile);
-    } else if (reiter === 3) {
-      if (!gleichePruefung(aktuell))
-        seite.appendChild(
-          el('p', 'korrektur-warnung', '⚠ Die Abgabe gehört zu einer anderen Prüfung als die Lösungsdatei.'),
-        );
+      leiste.appendChild(fuss);
+    } else if (!gleichePruefung(aktuell))
+      seite.appendChild(
+        el('p', 'korrektur-warnung', '⚠ Die Abgabe gehört zu einer anderen Prüfung als die Lösungsdatei.'),
+      );
+    if (reiter === 3) {
       seite.classList.add('korrektur-seite');
       korrekturListe(seite, aktuell.punkte);
-    } else {
+    } else if (reiter === 4) {
       // Aufgabentext mit den Markierungen des Schülers (nur ansehen, nicht bewertet); Überführen ohne Markieren
       const text = el('div', 'aufgabe-task korrektur-text');
       text.innerHTML = window.Lernpfad.eigenerLernpfad(sz).aufgaben[0].szenario;
@@ -764,7 +791,7 @@
     }
     scrollBox().scrollTop = scroll;
 
-    // Fuß beim Korrigieren: welche Abgabe, kopieren, weiter
+    // Fuß beim Korrigieren: zurück, weiter, welche Abgabe, kopieren
     if (reiter < 3) return;
     const fuss = el('div', 'lk-fuss');
     const vor = abgaben.findIndex((a, i) => i > index && passt(a));
@@ -779,17 +806,15 @@
     const zurueckKnopf = knopf('◀', 'rel-btn', () => zeigen(zurueck));
     zurueckKnopf.disabled = zurueck < 0;
     zurueckKnopf.title = 'Vorige Abgabe';
-    fuss.append(zurueckKnopf, wo);
+    const vorKnopf = knopf('▶', 'rel-btn', () => zeigen(vor));
+    vorKnopf.disabled = vor < 0;
+    vorKnopf.title = 'Nächste Abgabe';
+    fuss.append(zurueckKnopf, vorKnopf, wo);
     if (reiter === 3)
       fuss.append(
         knopf('📋 Feedback kopieren', 'rel-btn primary', () => feedbackKopieren()),
-        knopf('📋 Nur Fehler kopieren', 'rel-btn', () => feedbackKopieren(true)),
+        knopf('📋 Nur Fehler kopieren', 'rel-btn primary', () => feedbackKopieren(true)),
       );
-    fuss.appendChild(
-      vor >= 0
-        ? knopf('Nächste Abgabe ▶', 'rel-btn', () => zeigen(vor))
-        : knopf('⬆ Weitere Abgabe', 'rel-btn', dateiWaehlen),
-    );
     leiste.appendChild(fuss);
   }
 

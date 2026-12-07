@@ -4264,6 +4264,10 @@ body.korrektur-ziehen #korrektur-leiste {
   display: none;
 }
 
+.lk-fuss-links {
+  justify-content: flex-start;
+}
+
 .lk-fuss .rel-btn {
   padding: 5px 12px;
   font-size: 0.82rem;
@@ -4560,10 +4564,25 @@ body.korrektur-ziehen #korrektur-leiste {
 }
 
 /* ---- Korrektur ---- */
+/* Spaltenweise: erst eine Spalte bis unten füllen, dann die nächste rechts daneben. Die Höhe gibt die Leiste vor;
+   beim Messen (Höhe noch offen) steht alles in einer Spalte, die Leiste wächst dann bis zu ihrer Höchsthöhe. */
 .korrektur-abgaben {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  height: 100%;
+  columns: 280px;
+  column-fill: auto;
+  column-gap: 4px;
+}
+
+.korrektur-eintrag {
+  display: flex;
   gap: 4px;
+  margin-bottom: 4px;
+  break-inside: avoid;
+}
+
+.korrektur-eintrag .korrektur-abgabe {
+  flex: 1;
+  min-width: 0;
 }
 
 .korrektur-abgabe {
