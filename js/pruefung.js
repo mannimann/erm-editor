@@ -276,9 +276,9 @@
     if (!pruefung) return;
     const name = await window.App.showAppModal({
       title: 'Abgeben',
-      message: 'Trage deinen Namen ein. Er steht in der Abgabe und im Dateinamen.',
+      message: 'Trage deine Klasse und deinen Namen ein, \nz. B. 10c-Mustermann-Max.',
       mode: 'confirm',
-      eingabe: 'Vor- und Nachname',
+      eingabe: '10c-Mustermann-Max',
       wert: pruefung.name || '',
       confirmLabel: '⬇ Datei speichern',
     });

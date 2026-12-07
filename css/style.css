@@ -2680,6 +2680,7 @@ body.is-resizing-drawer #aufgabe-panel {
   color: #cbd5e1;
   font-size: 0.95rem;
   line-height: 1.55;
+  white-space: pre-line; /* \n in der Meldung bricht um */
 }
 
 .app-modal-actions {
