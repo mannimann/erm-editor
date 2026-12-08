@@ -561,7 +561,9 @@
   async function dateienLesen(dateien) {
     korrektur.meldungen = [];
     const neu = [];
-    for (const { name, daten } of dateien) {
+    // Lösungsdatei zuerst: Abgaben werden nur mit ihr angenommen
+    const istSzenario = (d) => d.daten?.format === window.Szenario.FORMAT;
+    for (const { name, daten } of [...dateien.filter(istSzenario), ...dateien.filter((d) => !istSzenario(d))]) {
       if (daten?.format === window.Szenario.FORMAT) {
         const { sz, fehler } = window.Szenario.pruefeSzenario(daten);
         if (fehler) korrektur.meldungen.push(`„${name}“: ${fehler}`);
@@ -570,6 +572,11 @@
             `„${name}“ ist eine Schülerdatei oder ein Prüfungslink, keine Lösungsdatei. Nimm die Datei „….lehrer.erm-szenario.json“, die du beim Erstellen der Prüfung gespeichert hast.`,
           );
         else Object.assign(korrektur, { sz, szenarioDaten: daten });
+      } else if (daten?.format === ABGABE_FORMAT && !korrektur.sz) {
+        // Schüler ohne Lösungsdatei öffnen ihre Abgabe nicht wieder, und nichts bleibt im Browser liegen
+        korrektur.meldungen.push(
+          `„${name}“ ist eine Abgabe. Abgaben lassen sich nur zusammen mit der Lösungsdatei öffnen: Wähle erst die Lösungsdatei.`,
+        );
       } else if (daten?.format === ABGABE_FORMAT) {
         const { abgabe, fehler } = pruefeAbgabe(daten);
         const roh = JSON.stringify(daten);
