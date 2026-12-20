@@ -414,9 +414,19 @@
 
   const zeileText = (z) => `${z.ok ? '✓' : '✗'} ${z.text}${!z.ok && z.fehlt ? ` – ${z.fehlt}` : ''}`;
 
-  // nurFehler: je Gruppe nur der Stand („Entitätsklassen (3/3)“) und die ✗-Zeilen; eigene Punkte bleiben alle
+  // Alles ✓ und nichts Zusätzliches im Modell
+  const allesRichtig = (punkte) =>
+    !punkte.zusaetzlich.length && [...punkte.gruppen.flat(), ...punkte.eigene].every((z) => z.ok);
+
+  // nurFehler: je Gruppe nur der Stand („Entitätsklassen (3/3)“) und die ✗-Zeilen; eigene Punkte bleiben alle.
+  // Ist alles richtig, nur „Alles richtig“ (und die Anmerkung)
   function feedbackText(punkte, nurFehler = false) {
     const teile = [];
+    if (nurFehler && allesRichtig(punkte)) {
+      teile.push('Alles richtig');
+      if (punkte.kommentar.trim()) teile.push(`Anmerkung: ${punkte.kommentar.trim()}`);
+      return teile.join('\n\n');
+    }
     punkte.gruppen.forEach((g) =>
       teile.push([gruppenTitel(g), ...g.filter((z) => !nurFehler || !z.ok).map(zeileText)].join('\n')),
     );
@@ -1119,6 +1129,7 @@
     const reiter = el('div', 'korrektur-abschnitte');
     reiter.setAttribute('role', 'tablist');
     reiter.setAttribute('aria-orientation', 'vertical');
+    if (allesRichtig(punkte)) reiter.appendChild(el('div', 'korrektur-alles-richtig', '✓ Alles richtig'));
     abschnitte.forEach((a, i) => {
       const b = knopf(a.titel, '', () => {
         korrektur.abschnitt = a.key;
