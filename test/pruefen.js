@@ -1119,6 +1119,22 @@ pruefe('Prüfung: Präparierte Abgabe-Datei wird geprüft (Format, spitze Klamme
   assert(Pruefung.pruefeAbgabe(zuViel).fehler, 'zu viele Relationen');
 });
 
+pruefe('Korrektur: Abgabe findet ihre Lösungsdatei (Kennung, sonst einziger gleicher Titel)', () => {
+  const lade = (d) => ({ sz: Szenario.pruefeSzenario(d).sz });
+  const hotel = lade(alsPruefung('uebung-1-hotel.json'));
+  const kh = lade(alsPruefung('uebung-2-krankenhaus.json'));
+  const abgabe = (sz, titel = sz.titel) => ({ pruefungsId: Szenario.pruefungsId(sz), titel, aufgabe: sz.aufgabe });
+  const zu = (a, l) => Pruefung.loesungZu(a, l);
+  assert.strictEqual(zu(abgabe(kh.sz), [hotel, kh]).sz, kh.sz, 'gleiche Kennung');
+  assert.strictEqual(zu(abgabe(kh.sz), [hotel, kh]).gleich, true);
+  // Text nach der Prüfung geändert: andere Kennung, gleicher Titel
+  const geaendert = { ...abgabe(kh.sz), pruefungsId: 'anders' };
+  assert.strictEqual(zu(geaendert, [hotel, kh]).sz, kh.sz, 'gleicher Titel');
+  assert.strictEqual(zu(geaendert, [hotel, kh]).gleich, false);
+  assert.strictEqual(zu(geaendert, [hotel, kh, { sz: { ...kh.sz } }]), null, 'Titel nicht eindeutig');
+  assert.strictEqual(zu({ ...geaendert, titel: 'Fremd' }, [hotel, kh]), null, 'keine passende');
+});
+
 pruefe('Prüfung: Korrekturliste ERM – Musterlösung alles ✓, leer alles ✗, Kardinalität eigene Zeile', () => {
   const sz = Szenario.pruefeSzenario(alsPruefung('uebung-2-krankenhaus.json')).sz;
   const alle = (p) => p.gruppen.flat();

@@ -2847,7 +2847,8 @@
     function zeichnen() {
       woerter.forEach((w, i) => {
         const art = markierungen[i];
-        w.span.className = `tm-wort${art ? ' tm-' + art : ''}`;
+        // Nur ansehen (Korrektur): ohne tm-wort, also ohne Zeiger und Hervorheben beim Darüberfahren
+        w.span.className = `${onChange ? 'tm-wort' : 'tm-fest'}${art ? ' tm-' + art : ''}`;
         if (w.luecke) w.luecke.className = `tm-luecke${art && markierungen[i + 1] === art ? ' tm-' + art : ''}`;
       });
     }

@@ -17,8 +17,9 @@
   const ARTEN = ['entitaet', 'attribut', 'beziehung'];
 
   let pruefung = null; // laufende Prüfung: { sz, pid, markierungen }
-  let korrektur = null; // { sz, abgaben: [{ datei, abgabe, punkte, kopiert }], index, meldungen }
-  // Korrektur im Browser gespeichert (Szenario-Datei, Abgaben, Korrekturlisten), bis die Lehrkraft sie löscht
+  // { loesungen: [{ sz, daten }], abgaben: [{ datei, abgabe, punkte, kopiert }], index, meldungen, sortierung }
+  let korrektur = null;
+  // Korrektur im Browser gespeichert (Lösungsdateien, Abgaben, Korrekturlisten), bis die Lehrkraft sie löscht
   const KORREKTUR_KEY = 'erm-editor-korrekturen-v1';
 
   const text = (v, max) =>
@@ -437,36 +438,53 @@
     } catch (_e) {
       // nichts gespeichert
     }
-    const sz = gespeichert.szenario ? window.Szenario.pruefeSzenario(gespeichert.szenario).sz : null;
+    // Früher eine Lösungsdatei (szenario), jetzt beliebig viele (loesungen)
+    const roh = Array.isArray(gespeichert.loesungen)
+      ? gespeichert.loesungen
+      : gespeichert.szenario
+        ? [gespeichert.szenario]
+        : [];
+    const loesungen = roh
+      .map((daten) => ({ sz: window.Szenario.pruefeSzenario(daten).sz, daten }))
+      .filter((l) => l.sz?.erm);
     const abgaben = (Array.isArray(gespeichert.abgaben) ? gespeichert.abgaben : [])
       .map((a) => {
         const { abgabe } = pruefeAbgabe(a?.daten);
         if (!abgabe) return null;
         const punkte = Array.isArray(a.punkte?.gruppen) ? a.punkte : null;
-        return { datei: text(a.datei, 200), daten: a.daten, abgabe, punkte, szId: a.szId, kopiert: !!a.kopiert };
+        const { szId, kopiert, fertig } = a;
+        return { datei: text(a.datei, 200), daten: a.daten, abgabe, punkte, szId, kopiert: !!kopiert, fertig: !!fertig };
       })
       .filter(Boolean);
     const letzte = Number.isInteger(gespeichert.index) ? gespeichert.index : 0;
     return {
-      sz: sz?.erm ? sz : null,
-      szenarioDaten: gespeichert.szenario,
+      loesungen,
       abgaben,
       index: -1,
       letzte,
       meldungen: [],
       reiter: 1,
+      sortierung: gespeichert.sortierung === 'name' ? 'name' : 'aufgabe',
     };
   }
 
   function korrekturSpeichern() {
     if (!korrektur) return;
-    const { szenarioDaten, abgaben, index } = korrektur;
+    const { loesungen, abgaben, index, sortierung } = korrektur;
     localStorage.setItem(
       KORREKTUR_KEY,
       JSON.stringify({
-        szenario: szenarioDaten,
+        loesungen: loesungen.map((l) => l.daten),
         index,
-        abgaben: abgaben.map(({ datei, daten, punkte, szId, kopiert }) => ({ datei, daten, punkte, szId, kopiert })),
+        sortierung,
+        abgaben: abgaben.map(({ datei, daten, punkte, szId, kopiert, fertig }) => ({
+          datei,
+          daten,
+          punkte,
+          szId,
+          kopiert,
+          fertig,
+        })),
       }),
     );
   }
@@ -477,24 +495,29 @@
       .filter((k) => /(:|lernpfad-)korrektur-/.test(k))
       .forEach((k) => localStorage.removeItem(k));
 
-  // Eine Abgabe aus der Liste nehmen; war sie gerade offen, wird sie auch aus dem Diagramm genommen
-  async function abgabeEntfernen(i) {
-    const a = korrektur.abgaben[i];
+  // Abgaben aus der Liste nehmen (eine oder eine ganze Gruppe); war eine davon offen, wird sie auch aus dem
+  // Diagramm genommen
+  async function abgabenEntfernen(weg, frage) {
     const ja = await window.App.showAppModal({
-      title: 'Abgabe entfernen',
-      message: `„${a.abgabe.name || a.datei}“ aus der Liste entfernen? Deine Korrekturliste dazu geht verloren. Die Datei auf deinem Rechner bleibt.`,
+      title: weg.length === 1 ? 'Abgabe entfernen' : `${weg.length} Abgaben entfernen`,
+      message: `${frage} ${
+        weg.length === 1
+          ? 'Deine Korrekturliste dazu geht verloren. Die Datei auf deinem Rechner bleibt.'
+          : 'Deine Korrekturlisten dazu gehen verloren. Die Dateien auf deinem Rechner bleiben.'
+      }`,
       mode: 'confirm',
       confirmLabel: 'Entfernen',
     });
-    if (!ja || korrektur?.abgaben[i] !== a) return;
-    korrektur.abgaben.splice(i, 1);
-    if (i === korrektur.index) {
+    if (!ja || !korrektur) return;
+    const offen = korrektur.abgaben[korrektur.index];
+    korrektur.abgaben = korrektur.abgaben.filter((a) => !weg.includes(a));
+    korrektur.index = korrektur.abgaben.indexOf(offen);
+    if (offen && korrektur.index < 0) {
       const L = window.Lernpfad;
       if (L.getLernpfad()?.korrektur && L.state.lernpfadAktiv) L.hidePanel();
       kopienLoeschen();
-      korrektur.index = -1;
       document.getElementById('app-title').innerHTML = korrektur.titelVorher;
-    } else if (i < korrektur.index) korrektur.index--;
+    }
     korrektur.meldungen = [];
     korrekturSpeichern();
     zeichnen();
@@ -507,17 +530,34 @@
         'Was soll aus diesem Browser gelöscht werden? Deine Korrekturlisten gehen dabei verloren. Die Dateien auf deinem Rechner bleiben.',
       mode: 'confirm',
       confirmLabel: 'Nur die Abgaben',
-      extraLabel: 'Abgaben und Szenario',
+      extraLabel: 'Abgaben und Lösungsdateien',
     });
     if (!was) return;
     const L = window.Lernpfad;
     if (L.getLernpfad()?.korrektur && L.state.lernpfadAktiv) L.hidePanel();
     kopienLoeschen();
     Object.assign(korrektur, { abgaben: [], index: -1, meldungen: [] });
-    if (was === 'extra') Object.assign(korrektur, { sz: null, szenarioDaten: null });
-    korrektur.reiter = korrektur.sz ? 2 : 1;
+    if (was === 'extra') korrektur.loesungen = [];
+    korrektur.reiter = korrektur.loesungen.length ? 2 : 1;
     document.getElementById('app-title').innerHTML = korrektur.titelVorher;
-    if (korrektur.sz) korrekturSpeichern();
+    if (korrektur.loesungen.length) korrekturSpeichern();
+    else localStorage.removeItem(KORREKTUR_KEY);
+    zeichnen();
+  }
+
+  // Eine Lösungsdatei aus der Liste nehmen; die Korrekturlisten der Abgaben bleiben (kommt sie wieder, gelten sie)
+  function loesungEntfernen(l) {
+    const offen = korrektur.abgaben[korrektur.index];
+    korrektur.loesungen = korrektur.loesungen.filter((x) => x !== l);
+    if (offen && !passt(offen)) {
+      const L = window.Lernpfad;
+      if (L.getLernpfad()?.korrektur && L.state.lernpfadAktiv) L.hidePanel();
+      kopienLoeschen();
+      korrektur.index = -1;
+      document.getElementById('app-title').innerHTML = korrektur.titelVorher;
+    }
+    korrektur.meldungen = [];
+    if (korrektur.loesungen.length || korrektur.abgaben.length) korrekturSpeichern();
     else localStorage.removeItem(KORREKTUR_KEY);
     zeichnen();
   }
@@ -537,10 +577,9 @@
     }
     if (dateien.length) await dateienLesen(dateien);
     // Weiter, wo die Lehrkraft aufgehört hat
-    else if (korrektur.sz && korrektur.abgaben[korrektur.letzte] && passt(korrektur.abgaben[korrektur.letzte]))
-      await zeigen(korrektur.letzte);
+    else if (passt(korrektur.abgaben[korrektur.letzte])) await zeigen(korrektur.letzte);
     else {
-      korrektur.reiter = korrektur.sz ? 2 : 1;
+      korrektur.reiter = korrektur.loesungen.length ? 2 : 1;
       zeichnen();
     }
   }
@@ -557,11 +596,11 @@
     window.dispatchEvent(new Event('resize'));
   }
 
-  // [{ name, daten }]: Szenario-Dateien setzen die Musterlösung, Abgaben kommen in die Liste
+  // [{ name, daten }]: Szenario-Dateien kommen zu den Lösungsdateien, Abgaben in die Liste
   async function dateienLesen(dateien) {
     korrektur.meldungen = [];
     const neu = [];
-    // Lösungsdatei zuerst: Abgaben werden nur mit ihr angenommen
+    // Lösungsdateien zuerst: Abgaben werden nur mit mindestens einer angenommen
     const istSzenario = (d) => d.daten?.format === window.Szenario.FORMAT;
     for (const { name, daten } of [...dateien.filter(istSzenario), ...dateien.filter((d) => !istSzenario(d))]) {
       if (daten?.format === window.Szenario.FORMAT) {
@@ -571,8 +610,14 @@
           korrektur.meldungen.push(
             `„${name}“ ist eine Schülerdatei oder ein Prüfungslink, keine Lösungsdatei. Nimm die Datei „….lehrer.erm-szenario.json“, die du beim Erstellen der Prüfung gespeichert hast.`,
           );
-        else Object.assign(korrektur, { sz, szenarioDaten: daten });
-      } else if (daten?.format === ABGABE_FORMAT && !korrektur.sz) {
+        else {
+          // Gleiche Prüfung (Titel, Text, Aufgabe): neue Fassung ersetzt die alte, sonst eine Lösungsdatei mehr
+          const pid = window.Szenario.pruefungsId(sz);
+          const alt = korrektur.loesungen.findIndex((l) => window.Szenario.pruefungsId(l.sz) === pid);
+          if (alt >= 0) korrektur.loesungen[alt] = { sz, daten };
+          else korrektur.loesungen.push({ sz, daten });
+        }
+      } else if (daten?.format === ABGABE_FORMAT && !korrektur.loesungen.length) {
         // Schüler ohne Lösungsdatei öffnen ihre Abgabe nicht wieder, und nichts bleibt im Browser liegen
         korrektur.meldungen.push(
           `„${name}“ ist eine Abgabe. Abgaben lassen sich nur zusammen mit der Lösungsdatei öffnen: Wähle erst die Lösungsdatei.`,
@@ -584,7 +629,7 @@
         if (fehler) korrektur.meldungen.push(`„${name}“: ${fehler}`);
         else if (doppelt >= 0 || neu.some((a) => JSON.stringify(a.daten) === roh))
           korrektur.meldungen.push(`„${name}“ ist schon in der Liste.`);
-        else neu.push({ datei: name, daten, abgabe, punkte: null, kopiert: false });
+        else neu.push({ datei: name, daten, abgabe, punkte: null, kopiert: false, fertig: false });
       } else {
         korrektur.meldungen.push(`„${name}“ ist weder eine Lösungsdatei noch eine Abgabe des ERM-Editors.`);
       }
@@ -594,21 +639,47 @@
     // Mit Abgaben bleibt die Liste stehen, gewählt wird von Hand; nur eine Lösungsdatei: weiter wie zuletzt
     const ziel = korrektur.index >= 0 ? korrektur.index : korrektur.letzte;
     const nurLoesung = dateien.every(({ daten }) => daten?.format === window.Szenario.FORMAT);
-    if (nurLoesung && korrektur.sz && passt(korrektur.abgaben[ziel])) await zeigen(ziel);
+    if (nurLoesung && passt(korrektur.abgaben[ziel])) await zeigen(ziel);
     else {
-      korrektur.reiter = korrektur.sz ? 2 : 1;
+      korrektur.reiter = korrektur.loesungen.length ? 2 : 1;
       zeichnen();
     }
   }
 
-  const passt = (a) => !!a && !!korrektur.sz && a.abgabe.aufgabe === korrektur.sz.aufgabe;
-  const gleichePruefung = (a) => a.abgabe.pruefungsId === window.Szenario.pruefungsId(korrektur.sz);
+  // Lösungsdatei zur Abgabe: gleiche Prüfungs-Kennung; sonst die einzige mit gleichem Titel und gleicher Aufgabe
+  // (Aufgabe nach der Prüfung geändert, gleich: false). Keine oder mehrere: null.
+  function loesungZu(abgabe, loesungen) {
+    const genau = loesungen.find((l) => window.Szenario.pruefungsId(l.sz) === abgabe.pruefungsId);
+    if (genau) return { ...genau, gleich: true };
+    const titel = loesungen.filter((l) => l.sz.titel === abgabe.titel && l.sz.aufgabe === abgabe.aufgabe);
+    return titel.length === 1 ? { ...titel[0], gleich: false } : null;
+  }
+  const loesung = (a) => (a ? loesungZu(a.abgabe, korrektur.loesungen) : null);
+  const passt = (a) => !!loesung(a);
+
+  // Reihenfolge der Abgaben in der Liste und für ◀ ▶: nach Aufgabe (Lösungsdateien in ihrer Reihenfolge, ohne
+  // Lösung zuletzt), darin nach Name – oder nur nach Name. [{ i, l }]
+  function reihenfolge() {
+    const { abgaben, loesungen, sortierung } = korrektur;
+    const name = (e) => abgaben[e.i].abgabe.name || abgaben[e.i].datei;
+    const gruppe = (e) => (e.l ? loesungen.findIndex((l) => l.sz === e.l.sz) : loesungen.length);
+    const titel = (e) => e.l?.sz.titel ?? abgaben[e.i].abgabe.titel;
+    const vergleich = (x, y) => x.localeCompare(y, 'de', { numeric: true, sensitivity: 'base' });
+    return abgaben
+      .map((a, i) => ({ i, l: loesung(a) }))
+      .sort((x, y) =>
+        sortierung === 'name'
+          ? vergleich(name(x), name(y)) || vergleich(titel(x), titel(y))
+          : gruppe(x) - gruppe(y) || vergleich(titel(x), titel(y)) || vergleich(name(x), name(y)),
+      );
+  }
 
   // Abgabe i ins Diagramm bzw. Relationenmodell laden (nur ansehen) und ihre Korrekturliste zeigen
   async function zeigen(i) {
     const a = korrektur.abgaben[i];
-    if (!a || !passt(a)) return;
-    const { sz } = korrektur;
+    const l = loesung(a);
+    if (!l) return;
+    const { sz } = l;
     const L = window.Lernpfad;
     const id = `korrektur-${window.Szenario.pruefungsId(sz)}`;
     korrektur.index = i;
@@ -690,10 +761,14 @@
         : 0;
     leiste.innerHTML = '';
     if (!korrektur) return;
-    const { sz, abgaben, index, meldungen } = korrektur;
+    const { loesungen, abgaben, index, meldungen } = korrektur;
     const aktuell = abgaben[index];
-    const reiter = aktuell?.punkte || korrektur.reiter < 3 ? korrektur.reiter : 2;
+    const l = loesung(aktuell);
+    const sz = l?.sz;
+    const reiter = aktuell?.punkte && l ? korrektur.reiter : Math.min(korrektur.reiter, 2);
     korrektur.gezeichnet = `${reiter}|${korrektur.abschnitt}`;
+    const folge = reihenfolge();
+    const artText = (s) => (s.aufgabe === 'rm' ? 'Ins Relationenmodell überführen' : 'ER-Modell zeichnen');
 
     const kopf = el('div', 'lk-kopf');
     const reiterleiste = el('div', 'lk-reiter');
@@ -708,18 +783,28 @@
       b.disabled = !an;
       reiterleiste.appendChild(b);
     };
-    reiterKnopf(1, '1 · Lösungsdatei', true, !!sz);
+    reiterKnopf(
+      1,
+      `1 · Lösungsdatei${loesungen.length > 1 ? `en (${loesungen.length})` : ''}`,
+      true,
+      loesungen.length > 0,
+    );
     reiterKnopf(2, `2 · Abgaben${abgaben.length ? ` (${abgaben.length})` : ''}`, true, abgaben.length > 0);
-    reiterKnopf(3, '3 · Korrigieren', !!aktuell?.punkte, false);
-    reiterKnopf(4, '📄 Aufgabentext', !!aktuell?.punkte, false);
+    reiterKnopf(3, '3 · Korrigieren', reiter >= 3, false);
+    reiterKnopf(4, '📄 Aufgabentext', reiter >= 3, false);
     const loeschen = knopf('🗑 Löschen …', 'lk-gefahr', korrekturLoeschen);
-    loeschen.title = 'Gespeicherte Abgaben (und auf Wunsch die Lösungsdatei) aus diesem Browser löschen';
-    loeschen.disabled = !sz && !abgaben.length;
+    loeschen.title = 'Gespeicherte Abgaben (und auf Wunsch die Lösungsdateien) aus diesem Browser löschen';
+    loeschen.disabled = !loesungen.length && !abgaben.length;
     const schliessen = knopf('✕', 'aufgabe-close-btn', korrekturBeenden);
     schliessen.title = 'Korrektur beenden – gespeichert bleibt alles';
     const knoepfe = el('div', 'lk-kopf-knoepfe');
     knoepfe.append(loeschen, schliessen);
-    kopf.append(el('h3', '', sz ? `📝 Korrektur: ${sz.titel}` : '📝 Abgaben korrigieren'), reiterleiste, knoepfe);
+    const kopfSz = sz || (loesungen.length === 1 ? loesungen[0].sz : null);
+    kopf.append(
+      el('h3', '', kopfSz ? `📝 Korrektur: ${kopfSz.titel}` : '📝 Abgaben korrigieren'),
+      reiterleiste,
+      knoepfe,
+    );
     leiste.appendChild(kopf);
 
     const seite = el('div', 'lk-seiten');
@@ -731,41 +816,102 @@
     }
 
     if (reiter === 1) {
-      if (sz) {
+      loesungen.forEach((x) => {
+        const zu = folge.filter((e) => e.l?.sz === x.sz);
+        const zahl = zu.length;
+        const fertig = zu.filter((e) => abgaben[e.i].fertig).length;
         const zeile = el('div', 'lk-zeile');
+        const weg = knopf('🗑', 'lk-gefahr', () => loesungEntfernen(x));
+        weg.title = 'Lösungsdatei aus der Liste nehmen – die Korrekturlisten der Abgaben bleiben';
+        weg.setAttribute('aria-label', `${x.sz.titel} aus der Liste nehmen`);
         zeile.append(
           el(
             'span',
             '',
-            `✓ ${sz.titel} · ${sz.aufgabe === 'rm' ? 'Ins Relationenmodell überführen' : 'ER-Modell zeichnen'}`,
+            `✓ ${x.sz.titel} · ${artText(x.sz)} · ${zahl} ${zahl === 1 ? 'Abgabe' : 'Abgaben'}${
+              zahl ? `, ${fertig} fertig` : ''
+            }`,
           ),
-          knopf('⬆ Andere wählen', 'rel-btn', dateiWaehlen),
+          weg,
         );
         seite.appendChild(zeile);
-      } else {
-        seite.append(
-          el('p', 'lk-hinweis', 'Die Datei „….lehrer.erm-szenario.json“, gespeichert beim Erstellen der Prüfung.'),
-          knopf('⬆ Lösungsdatei wählen', 'rel-btn primary', dateiWaehlen),
-        );
-      }
+      });
+      seite.append(
+        el(
+          'p',
+          'lk-hinweis',
+          'Die Dateien „….lehrer.erm-szenario.json“, gespeichert beim Erstellen der Prüfungen. Mehrere Aufgaben: alle wählen – jede Abgabe bekommt ihre Lösungsdatei von selbst.',
+        ),
+        knopf(
+          loesungen.length ? '⬆ Weitere Lösungsdateien wählen' : '⬆ Lösungsdateien wählen',
+          `rel-btn${loesungen.length ? '' : ' primary'}`,
+          dateiWaehlen,
+        ),
+      );
     } else if (reiter === 2) {
       if (abgaben.length) {
+        const sortieren = el('div', 'korrektur-sortierung');
+        sortieren.append(el('span', 'lk-hinweis', 'Sortiert:'));
+        [
+          ['aufgabe', 'nach Aufgabe'],
+          ['name', 'nach Name'],
+        ].forEach(([wert, text]) => {
+          const b = knopf(text, '', () => {
+            korrektur.sortierung = wert;
+            korrekturSpeichern();
+            zeichnen();
+          });
+          b.setAttribute('aria-pressed', String(korrektur.sortierung === wert));
+          sortieren.appendChild(b);
+        });
+        seite.appendChild(sortieren);
         const liste = el('div', 'korrektur-abgaben');
-        abgaben.forEach((a, i) => {
-          const ok = passt(a);
-          const b = knopf(
-            `${i + 1}. ${a.abgabe.name || a.datei}${a.abgabe.abgegeben ? ` · ${datum(a.abgabe.abgegeben)}` : ''}${a.kopiert ? ' · 📋 kopiert' : ''}`,
-            `korrektur-abgabe${i === index ? ' aktiv' : ''}`,
-            () => zeigen(i),
-          );
-          b.disabled = !ok;
-          if (!sz) b.title = 'Erst die Lösungsdatei wählen';
-          else if (!ok) b.title = 'Andere Aufgabenart als die Lösungsdatei';
-          else if (!gleichePruefung(a)) {
-            b.title = 'Gehört zu einer anderen Prüfung (anderer Titel oder Text)';
-            b.textContent += ' · ⚠ andere Prüfung';
+        // Überschriften, sobald es mehr als eine Gruppe gibt (mehrere Lösungsdateien oder Abgaben ohne)
+        const nachAufgabe = korrektur.sortierung === 'aufgabe' && (loesungen.length > 1 || folge.some((e) => !e.l));
+        let gruppe;
+        folge.forEach((e, nr) => {
+          const a = abgaben[e.i];
+          // Überschriften nur nach Aufgabe; ohne Lösungsdatei stehen die Abgaben dort am Ende
+          if (nachAufgabe || (!e.l && korrektur.sortierung === 'aufgabe')) {
+            // Ohne Lösungsdatei: nach dem Titel der Prüfung, damit klar ist, welche Datei fehlt
+            const g = e.l ? `${e.l.sz.titel} · ${artText(e.l.sz)}` : `Ohne Lösungsdatei: ${a.abgabe.titel}`;
+            if (g !== gruppe) {
+              gruppe = g;
+              const zu = folge.filter((x) => (x.l ? x.l.sz === e.l?.sz : !e.l && abgaben[x.i].abgabe.titel === a.abgabe.titel));
+              const kopfzeile = el('div', 'korrektur-gruppe');
+              const alleWeg = knopf('🗑', 'lk-gefahr', () =>
+                abgabenEntfernen(
+                  zu.map((x) => abgaben[x.i]),
+                  zu.length === 1
+                    ? `Die Abgabe unter „${g}“ aus der Liste entfernen?`
+                    : `Alle ${zu.length} Abgaben unter „${g}“ aus der Liste entfernen?`,
+                ),
+              );
+              alleWeg.title = 'Alle Abgaben dieser Gruppe aus der Liste entfernen';
+              alleWeg.setAttribute('aria-label', `Alle Abgaben unter ${g} aus der Liste entfernen`);
+              kopfzeile.append(el('span', '', g), alleWeg);
+              liste.appendChild(kopfzeile);
+            }
           }
-          const weg = knopf('🗑', 'lk-gefahr', () => abgabeEntfernen(i));
+          const b = knopf(
+            `${a.fertig ? '✅' : `${nr + 1}.`} ${a.abgabe.name || a.datei}${
+              e.l && !nachAufgabe && loesungen.length > 1 ? ` · ${e.l.sz.titel}` : ''
+            }${a.abgabe.abgegeben ? ` · ${datum(a.abgabe.abgegeben)}` : ''}${a.kopiert ? ' · 📋 kopiert' : ''}`,
+            `korrektur-abgabe${e.i === index ? ' aktiv' : ''}${a.fertig ? ' fertig' : ''}`,
+            () => zeigen(e.i),
+          );
+          b.disabled = !e.l;
+          if (!e.l) {
+            b.title = `Keine Lösungsdatei zu „${a.abgabe.titel}“ – wähle sie im Reiter 1`;
+            if (korrektur.sortierung === 'name') b.textContent += ' · ohne Lösungsdatei';
+          }
+          else if (!e.l.gleich) {
+            b.title = 'Gleicher Titel, aber der Aufgabentext weicht etwas ab – vielleicht nur ein korrigierter Tippfehler.';
+            b.textContent += ' · ⚠ möglicherweise andere Fassung';
+          }
+          const weg = knopf('🗑', 'lk-gefahr', () =>
+            abgabenEntfernen([a], `„${a.abgabe.name || a.datei}“ aus der Liste entfernen?`),
+          );
           weg.title = 'Abgabe aus der Liste entfernen';
           weg.setAttribute('aria-label', `${b.textContent} aus der Liste entfernen`);
           const eintrag = el('div', 'korrektur-eintrag');
@@ -777,13 +923,17 @@
       // Wählen unten links, unter der Liste
       const fuss = el('div', 'lk-fuss lk-fuss-links');
       fuss.append(
-        knopf('⬆ Abgaben wählen', `rel-btn${sz && !abgaben.length ? ' primary' : ''}`, dateiWaehlen),
+        knopf('⬆ Abgaben wählen', `rel-btn${loesungen.length && !abgaben.length ? ' primary' : ''}`, dateiWaehlen),
         el('span', 'lk-hinweis', 'Eine oder mehrere „….erm-abgabe.json“ – oder Dateien einfach ins Fenster ziehen.'),
       );
       leiste.appendChild(fuss);
-    } else if (!gleichePruefung(aktuell))
+    } else if (!l.gleich)
       seite.appendChild(
-        el('p', 'korrektur-warnung', '⚠ Die Abgabe gehört zu einer anderen Prüfung als die Lösungsdatei.'),
+        el(
+          'p',
+          'korrektur-warnung',
+          '⚠ Möglicherweise eine andere Fassung: Titel gleich, Aufgabentext etwas anders als in der Prüfung des Schülers (z. B. ein Tippfehler korrigiert).',
+        ),
       );
     if (reiter === 3) {
       seite.classList.add('korrektur-seite');
@@ -800,23 +950,25 @@
     }
     scrollBox().scrollTop = scroll;
 
-    // Fuß beim Korrigieren: zurück, weiter, welche Abgabe, kopieren
+    // Fuß beim Korrigieren: zurück, weiter (in der Reihenfolge der Liste), welche Abgabe, kopieren
     if (reiter < 3) return;
     const fuss = el('div', 'lk-fuss');
-    const vor = abgaben.findIndex((a, i) => i > index && passt(a));
-    const zurueck = abgaben.findLastIndex((a, i) => i < index && passt(a));
+    const mit = folge.filter((e) => e.l);
+    const pos = mit.findIndex((e) => e.i === index);
+    const vor = mit[pos + 1]?.i;
+    const zurueck = mit[pos - 1]?.i;
     const wo = el(
       'span',
       'korrektur-wo',
-      `${index + 1} von ${abgaben.length}: ${aktuell.abgabe.name || aktuell.datei}${
-        aktuell.abgabe.abgegeben ? ` · abgegeben ${datum(aktuell.abgabe.abgegeben)}` : ''
-      }`,
+      `${pos + 1} von ${mit.length}: ${aktuell.abgabe.name || aktuell.datei}${
+        loesungen.length > 1 ? ` · ${sz.titel}` : ''
+      }${aktuell.abgabe.abgegeben ? ` · abgegeben ${datum(aktuell.abgabe.abgegeben)}` : ''}`,
     );
     const zurueckKnopf = knopf('◀', 'rel-btn', () => zeigen(zurueck));
-    zurueckKnopf.disabled = zurueck < 0;
+    zurueckKnopf.disabled = zurueck === undefined;
     zurueckKnopf.title = 'Vorige Abgabe';
     const vorKnopf = knopf('▶', 'rel-btn', () => zeigen(vor));
-    vorKnopf.disabled = vor < 0;
+    vorKnopf.disabled = vor === undefined;
     vorKnopf.title = 'Nächste Abgabe';
     fuss.append(zurueckKnopf, vorKnopf, wo);
     if (reiter === 3)
@@ -824,6 +976,18 @@
         knopf('📋 Feedback kopieren', 'rel-btn primary', () => feedbackKopieren()),
         knopf('📋 Nur Fehler kopieren', 'rel-btn primary', () => feedbackKopieren(true)),
       );
+    // Nur für die Lehrkraft: Abgabe abgeschlossen (Liste zeigt ✅)
+    const fertig = el('label', 'korrektur-fertig');
+    const haken = el('input');
+    haken.type = 'checkbox';
+    haken.checked = aktuell.fertig;
+    haken.addEventListener('change', () => {
+      aktuell.fertig = haken.checked;
+      korrekturSpeichern();
+      zeichnen();
+    });
+    fertig.append(haken, ' Fertig korrigiert');
+    fuss.appendChild(fertig);
     leiste.appendChild(fuss);
   }
 
@@ -1101,6 +1265,7 @@
     abgeben,
     aufraeumen,
     pruefeAbgabe,
+    loesungZu,
     punkteBerechnen,
     feedbackText,
     korrekturOeffnen,

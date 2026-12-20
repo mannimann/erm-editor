@@ -3257,6 +3257,10 @@ body.is-resizing-drawer #aufgabe-panel {
   background: rgba(148, 163, 184, 0.25);
 }
 
+.tm-fest {
+  border-radius: 3px;
+}
+
 .tm-entitaet {
   background: rgba(96, 165, 250, 0.14);
   box-shadow: 0 -2px 0 #60a5fa inset;
@@ -4601,6 +4605,58 @@ body.korrektur-ziehen #korrektur-leiste {
   white-space: nowrap;
 }
 
+.korrektur-sortierung {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.korrektur-sortierung button {
+  padding: 2px 10px;
+  border: 1px solid #475569;
+  border-radius: 999px;
+  background: transparent;
+  color: #cbd5e1;
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.korrektur-sortierung button:hover {
+  border-color: #94a3b8;
+  color: #fff;
+}
+
+.korrektur-sortierung button[aria-pressed='true'] {
+  border-color: #a78bfa;
+  background: rgba(167, 139, 250, 0.18);
+  color: #ede9fe;
+}
+
+/* Überschrift einer Aufgabe in der Liste: bleibt bei ihrer ersten Abgabe */
+.korrektur-gruppe {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 6px 0 3px;
+  color: #c4b5fd;
+  font-size: 0.76rem;
+  font-weight: 600;
+  break-inside: avoid;
+  break-after: avoid;
+}
+
+.korrektur-gruppe .lk-gefahr {
+  padding: 1px 6px;
+  font-size: 0.72rem;
+}
+
+.korrektur-gruppe:first-child {
+  margin-top: 0;
+}
+
 .korrektur-abgabe.aktiv {
   border-color: #a78bfa;
   background: rgba(167, 139, 250, 0.18);
@@ -4782,6 +4838,20 @@ body.korrektur-ziehen #korrektur-leiste {
 .korrektur-kommentar {
   resize: vertical;
   font-family: inherit;
+}
+
+.korrektur-fertig {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.8rem;
+  color: #cbd5e1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.korrektur-abgabe.fertig {
+  color: #86efac;
 }
 
 .korrektur-wo {
