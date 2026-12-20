@@ -825,6 +825,10 @@
     const right = rect.x + rect.w;
     const top = rect.y;
     const bottom = rect.y + rect.h;
+    // Schnell ausschließen: Das Auto-Layout fragt das sehr oft, meist für weit entfernte Formen
+    if (Math.max(ax, bx) < left || Math.min(ax, bx) > right || Math.max(ay, by) < top || Math.min(ay, by) > bottom) {
+      return false;
+    }
 
     const aInside = ax >= left && ax <= right && ay >= top && ay <= bottom;
     const bInside = bx >= left && bx <= right && by >= top && by <= bottom;
@@ -910,13 +914,17 @@
   }
 
   // Kosten dessen, was beim Lesen stört: Überlappung > Linie durch fremde Form > Kreuzung > Linienlänge
-  function anordnungKosten() {
-    const knoten = S().nodes.map((node) => ({ id: node.id, kasten: getNodeBounds(node) }));
+  // vorliebe: Faktor auf die Linienlänge; ohneAttribute: nur das Gerüst, die Attribute liegen noch irgendwo
+  function anordnungKosten(vorliebe = 1, ohneAttribute = false) {
+    const zaehlt = (node) => !!node && !(ohneAttribute && node.type === 'attribute');
+    const knoten = S()
+      .nodes.filter(zaehlt)
+      .map((node) => ({ id: node.id, kasten: getNodeBounds(node) }));
     const linien = S()
       .edges.map((edge) => ({ edge, von: byId(edge.fromId), nach: byId(edge.toId) }))
-      .filter((l) => l.von && l.nach);
+      .filter((l) => zaehlt(l.von) && zaehlt(l.nach));
     // Kürzere Linien sind besser, aber nur ungefähr: Sonst gewänne bei jedem Klick dieselbe Anordnung
-    const streuung = 1 + Math.random() * 0.5;
+    const streuung = vorliebe * (1 + Math.random() * 0.5);
     let kosten = 0;
     knoten.forEach((a, i) => {
       knoten.slice(i + 1).forEach((b) => {
@@ -941,6 +949,8 @@
 
   const AUTO_LAYOUT_VERSUCHE = 60;
   const AUTO_LAYOUT_MAX_MS = 250; // bleibt beim Klick unmerklich, auch bei sehr großen Modellen
+  // Attribute anzuordnen kostet fast die ganze Zeit (bei 5 Entitätsklassen über 100 ms): nur für die besten Gerüste
+  const AUTO_LAYOUT_BESTE_GERUESTE = 4;
 
   // nurAttribute: Entitätsklassen und Beziehungen bleiben stehen
   function autoArrangeDiagram(nurAttribute = false) {
@@ -951,23 +961,62 @@
     const rasterVorher = S().snapToGrid;
     S().snapToGrid = true;
     const start = performance.now();
+    const lagen = () => nodes.map((n) => [n, n.x, n.y]);
+    const setzen = (l) =>
+      l.forEach(([n, x, y]) => {
+        n.x = x;
+        n.y = y;
+      });
+
+    // 1. Gerüst aus Entitätsklassen und Beziehungen: schnell, daher viele Varianten
+    let gerueste = [{ lagen: lagen(), vorliebe: 1 }];
+    if (!nurAttribute) {
+      // Raster möglichst quadratisch oder mit einer Spalte mehr: 3 Entitätsklassen stehen 2+1 oder alle nebeneinander.
+      // Jeder Klick bevorzugt eine der Formen: Die andere gewinnt nur mit deutlich kürzeren Linien oder weniger
+      // Kreuzungen. Sonst gewänne fast immer die kompaktere.
+      const anzahl = nodes.filter((n) => n.type === 'entity').length;
+      const quadrat = Math.max(1, Math.ceil(Math.sqrt(anzahl)));
+      const spaltenzahlen = [...new Set([quadrat, Math.max(quadrat, Math.min(anzahl, quadrat + 1))])];
+      const bevorzugt = Math.floor(Math.random() * spaltenzahlen.length);
+      const formen = spaltenzahlen.map((spalten, i) => ({ spalten, vorliebe: i === bevorzugt ? 1 : 1.3 }));
+      const gefunden = new Map();
+      for (let versuch = 0; versuch < AUTO_LAYOUT_VERSUCHE; versuch += 1) {
+        // Paarweise je Form: anordnungErzeugen wechselt mit jedem Versuch die Verteilung auf die Zellen
+        const form = formen[Math.floor(versuch / 2) % formen.length];
+        anordnungErzeugen(versuch, false, form.spalten);
+        const kosten = anordnungKosten(form.vorliebe, true);
+        const schluessel = nodes
+          .filter((n) => n.type !== 'attribute')
+          .map((n) => `${n.x},${n.y}`)
+          .join(' ');
+        const bisher = gefunden.get(schluessel);
+        if (!bisher || kosten < bisher.kosten) {
+          gefunden.set(schluessel, { kosten, lagen: lagen(), vorliebe: form.vorliebe });
+        }
+        if (performance.now() - start > AUTO_LAYOUT_MAX_MS / 2) break;
+      }
+      gerueste = [...gefunden.values()].sort((a, b) => a.kosten - b.kosten).slice(0, AUTO_LAYOUT_BESTE_GERUESTE);
+    }
+
+    // 2. Attribute an den besten Gerüsten; ab der zweiten Runde in gedrehte Richtungen
     let beste = null;
     for (let versuch = 0; versuch < AUTO_LAYOUT_VERSUCHE; versuch += 1) {
-      anordnungErzeugen(versuch, nurAttribute);
-      const kosten = anordnungKosten();
-      if (!beste || kosten < beste.kosten) beste = { kosten, lagen: nodes.map((n) => [n, n.x, n.y]) };
+      const geruest = gerueste[versuch % gerueste.length];
+      setzen(geruest.lagen);
+      anordnungErzeugen(versuch, true, 1, nurAttribute || versuch >= gerueste.length);
+      const kosten = anordnungKosten(geruest.vorliebe);
+      if (!beste || kosten < beste.kosten) beste = { kosten, lagen: lagen() };
       if (performance.now() - start > AUTO_LAYOUT_MAX_MS) break;
     }
-    beste.lagen.forEach(([n, x, y]) => {
-      n.x = x;
-      n.y = y;
-    });
+    setzen(beste.lagen);
     S().snapToGrid = rasterVorher;
     renderAll();
     requestRelModelSync();
   }
 
-  function anordnungErzeugen(versuch, nurAttribute) {
+  // nurAttribute = false: nur das Gerüst (Entitätsklassen, Beziehungen, Attribute ohne Besitzer)
+  // nurAttribute = true: nur die Attribute, alles andere bleibt stehen
+  function anordnungErzeugen(versuch, nurAttribute, spalten, drehen = false) {
     const nodes = S().nodes;
 
     const entities = nodes.filter((node) => node.type === 'entity');
@@ -1040,8 +1089,7 @@
     };
 
     const entityCount = Math.max(1, entities.length);
-    // Kompakter, moeglichst quadratischer Block: 4 Entitaeten => 2x2 statt 3x2.
-    const entityCols = Math.max(1, Math.ceil(Math.sqrt(entityCount)));
+    const entityCols = spalten;
     const entityRows = Math.max(1, Math.ceil(entityCount / entityCols));
     const maxEntityWidth = Math.max(...entities.map((entity) => getNodeVisual(entity).w), NODE_ENTITY_W);
     const maxEntityHeight = Math.max(...entities.map((entity) => getNodeVisual(entity).h), NODE_ENTITY_H);
@@ -1055,14 +1103,15 @@
     const startX = 120;
     const startY = 100;
 
+    // Eine nicht volle letzte Reihe rückt um ganze Zellen: 3+1 auch als T, 2+1 als L zu beiden Seiten
+    const inLetzterReihe = entities.length - (entityRows - 1) * entityCols;
+    const versatz = Math.floor(Math.random() * (entityCols - inLetzterReihe + 1));
     const cellPositions = [];
     for (let row = 0; row < entityRows; row += 1) {
       for (let col = 0; col < entityCols; col += 1) {
         cellPositions.push({
-          x: startX + col * entityGapX,
+          x: startX + (col + (row === entityRows - 1 ? versatz : 0)) * entityGapX,
           y: startY + row * entityGapY,
-          row,
-          col,
         });
       }
     }
@@ -1274,16 +1323,29 @@
       attrsByParent.get(parentId).push(attr);
     });
 
-    // Was stehen bleibt, belegt seinen Platz; die Linien der Beziehungen gelten wie bei einer neuen Anordnung
-    if (nurAttribute) {
-      [...entities, ...relationships, ...orphanAttributes].forEach((node) => occupiedBounds.push(getNodeBounds(node)));
-      relationships.forEach((relationship) => {
-        getRelationshipEntityEdges(relationship.id).forEach((edge) => {
-          const entity = byId(edge.fromId === relationship.id ? edge.toId : edge.fromId);
-          relationshipSegments.push({ a: getNodeCenter(relationship), b: getNodeCenter(entity) });
-        });
+    if (!nurAttribute) {
+      const orphanY = relFallbackY + entityGapY * 1.35;
+      orphanAttributes.forEach((attr, index) => {
+        const row = Math.floor(index / entityCols);
+        const col = index % entityCols;
+        placeNode(
+          attr,
+          startX + col * entityGapX + (Math.random() - 0.5) * 42,
+          orphanY + row * entityGapY + (Math.random() - 0.5) * 28,
+          12,
+        );
       });
+      return;
     }
+
+    // Was stehen bleibt, belegt seinen Platz; die Linien der Beziehungen gelten wie bei einer neuen Anordnung
+    [...entities, ...relationships, ...orphanAttributes].forEach((node) => occupiedBounds.push(getNodeBounds(node)));
+    relationships.forEach((relationship) => {
+      getRelationshipEntityEdges(relationship.id).forEach((edge) => {
+        const entity = byId(edge.fromId === relationship.id ? edge.toId : edge.fromId);
+        relationshipSegments.push({ a: getNodeCenter(relationship), b: getNodeCenter(entity) });
+      });
+    });
 
     const layoutAnchorNodes = entities.concat(relationships);
     const layoutCenter = layoutAnchorNodes.length
@@ -1337,7 +1399,7 @@
       if (Math.abs(center.x - layoutCenter.x) < 0.001 && Math.abs(center.y - layoutCenter.y) < 0.001) {
         outwardAngle = -Math.PI / 2;
       }
-      if (nurAttribute) outwardAngle += (Math.random() - 0.5) * Math.PI; // sonst sähe jeder Versuch gleich aus
+      if (drehen) outwardAngle += (Math.random() - 0.5) * Math.PI; // sonst sähe jeder Versuch gleich aus
 
       const rayDistanceToParentBoundary = (angle) => {
         const ux = Math.cos(angle);
@@ -1449,20 +1511,6 @@
           gezogeneLinien.push({ a: center, b: { x: attr.x, y: attr.y } });
         });
     });
-
-    if (orphanAttributes.length > 0 && !nurAttribute) {
-      const orphanY = relFallbackY + entityGapY * 1.35;
-      orphanAttributes.forEach((attr, index) => {
-        const row = Math.floor(index / entityCols);
-        const col = index % entityCols;
-        placeNode(
-          attr,
-          startX + col * entityGapX + (Math.random() - 0.5) * 42,
-          orphanY + row * entityGapY + (Math.random() - 0.5) * 28,
-          12,
-        );
-      });
-    }
   }
 
   function positionIsFree(type, x, y) {

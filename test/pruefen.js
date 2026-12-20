@@ -7,7 +7,7 @@
    4. SQL aus allen Musterlösungen der Relationenmodell-Aufgaben läuft in SQLite, die Verweise stimmen
    5. Eigene Szenarien: Musterlösung aus dem ER-Modell, Prüfen von außen, Link hin und zurück
    6. Prüfungsmodus: Link ohne Lösung, Abgabe von außen, Korrekturliste, Ablauf nach 2 Stunden
-   7. Auto-Layout: keine Überlappung in allen ER-Modellen und bei langen Namen
+   7. Auto-Layout: keine Überlappung in allen ER-Modellen und bei langen Namen, 3 Entitätsklassen auch nebeneinander
    8. Browser-Speicher gesperrt oder voll */
 'use strict';
 const fs = require('fs');
@@ -1288,6 +1288,18 @@ pruefe('Auto-Layout: keine Überlappung, auch bei langen Namen; Raster-Einstellu
     assert.strictEqual(state.snapToGrid, false, `${wo}: Raster-Einstellung`);
     keineUeberlappung(wo, state, diagramm);
   }
+});
+
+pruefe('Auto-Layout: drei Entitätsklassen stehen je nach Klick 2+1 oder alle nebeneinander', () => {
+  const reihen = new Set();
+  for (let lauf = 0; lauf < 30 && reihen.size < 2; lauf += 1) {
+    const state = ermLaden('uebung-1-hotel.json');
+    const diagramm = diagrammFuer(state);
+    diagramm.autoLayout();
+    keineUeberlappung(`Hotel, Lauf ${lauf + 1}`, state, diagramm);
+    reihen.add(new Set(state.nodes.filter((n) => n.type === 'entity').map((n) => n.y)).size);
+  }
+  assert.deepStrictEqual([...reihen].sort(), [1, 2], 'beide Formen kommen vor');
 });
 
 pruefe('Auto-Layout: zwei Beziehungen zwischen denselben Entitätsklassen liegen symmetrisch zur Verbindungslinie', () => {
