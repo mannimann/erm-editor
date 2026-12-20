@@ -4316,6 +4316,17 @@ body.korrektur-ziehen #korrektur-leiste {
   font-size: 0.88rem;
 }
 
+.lk-seiten.lk-loesungen {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.lk-loesungen > .korrektur-meldungen {
+  align-self: stretch;
+}
+
 .lk-knoepfe {
   display: flex;
   flex-wrap: wrap;
@@ -4572,10 +4583,8 @@ body.korrektur-ziehen #korrektur-leiste {
 /* Spaltenweise: erst eine Spalte bis unten füllen, dann die nächste rechts daneben. Die Höhe gibt die Leiste vor;
    beim Messen (Höhe noch offen) steht alles in einer Spalte, die Leiste wächst dann bis zu ihrer Höchsthöhe. */
 .korrektur-abgaben {
-  height: 100%;
-  columns: 280px;
-  column-fill: auto;
-  column-gap: 4px;
+  columns: 300px;
+  column-gap: 12px;
 }
 
 .korrektur-eintrag {
@@ -4634,27 +4643,33 @@ body.korrektur-ziehen #korrektur-leiste {
   color: #ede9fe;
 }
 
-/* Überschrift einer Aufgabe in der Liste: bleibt bei ihrer ersten Abgabe */
+/* Eine Aufgabe: Karte mit Überschrift, bricht nicht über Spalten */
 .korrektur-gruppe {
+  margin-bottom: 12px;
+  padding: 6px 8px 4px;
+  border: 1px solid #475569;
+  border-left: 3px solid #a78bfa;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.35);
+  break-inside: avoid;
+}
+
+.korrektur-gruppe-kopf {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  margin: 6px 0 3px;
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid #334155;
   color: #c4b5fd;
-  font-size: 0.76rem;
+  font-size: 0.8rem;
   font-weight: 600;
-  break-inside: avoid;
-  break-after: avoid;
 }
 
-.korrektur-gruppe .lk-gefahr {
+.korrektur-gruppe-kopf .lk-gefahr {
   padding: 1px 6px;
   font-size: 0.72rem;
-}
-
-.korrektur-gruppe:first-child {
-  margin-top: 0;
 }
 
 .korrektur-abgabe.aktiv {

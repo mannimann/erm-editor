@@ -826,6 +826,7 @@
     }
 
     if (reiter === 1) {
+      seite.classList.add('lk-loesungen');
       loesungen.forEach((x) => {
         const zu = folge.filter((e) => e.l?.sz === x.sz);
         const zahl = zu.length;
@@ -879,6 +880,7 @@
         // Überschriften, sobald es mehr als eine Gruppe gibt (mehrere Lösungsdateien oder Abgaben ohne)
         const nachAufgabe = korrektur.sortierung === 'aufgabe' && (loesungen.length > 1 || folge.some((e) => !e.l));
         let gruppe;
+        let ziel = liste; // Einträge in die Karte ihrer Gruppe, ohne Gruppen direkt in die Liste
         folge.forEach((e, nr) => {
           const a = abgaben[e.i];
           // Überschriften nur nach Aufgabe; ohne Lösungsdatei stehen die Abgaben dort am Ende
@@ -888,7 +890,7 @@
             if (g !== gruppe) {
               gruppe = g;
               const zu = folge.filter((x) => (x.l ? x.l.sz === e.l?.sz : !e.l && abgaben[x.i].abgabe.titel === a.abgabe.titel));
-              const kopfzeile = el('div', 'korrektur-gruppe');
+              const kopfzeile = el('div', 'korrektur-gruppe-kopf');
               const alleWeg = knopf('🗑', 'lk-gefahr', () =>
                 abgabenEntfernen(
                   zu.map((x) => abgaben[x.i]),
@@ -899,8 +901,10 @@
               );
               alleWeg.title = 'Alle Abgaben dieser Gruppe aus der Liste entfernen';
               alleWeg.setAttribute('aria-label', `Alle Abgaben unter ${g} aus der Liste entfernen`);
-              kopfzeile.append(el('span', '', g), alleWeg);
-              liste.appendChild(kopfzeile);
+              kopfzeile.append(el('span', '', `${g} (${zu.length})`), alleWeg);
+              ziel = el('div', 'korrektur-gruppe');
+              ziel.appendChild(kopfzeile);
+              liste.appendChild(ziel);
             }
           }
           const b = knopf(
@@ -926,7 +930,7 @@
           weg.setAttribute('aria-label', `${b.textContent} aus der Liste entfernen`);
           const eintrag = el('div', 'korrektur-eintrag');
           eintrag.append(b, weg);
-          liste.appendChild(eintrag);
+          ziel.appendChild(eintrag);
         });
         seite.appendChild(liste);
       }
@@ -981,11 +985,6 @@
     vorKnopf.disabled = vor === undefined;
     vorKnopf.title = 'Nächste Abgabe';
     fuss.append(zurueckKnopf, vorKnopf, wo);
-    if (reiter === 3)
-      fuss.append(
-        knopf('📋 Feedback kopieren', 'rel-btn primary', () => feedbackKopieren()),
-        knopf('📋 Nur Fehler kopieren', 'rel-btn primary', () => feedbackKopieren(true)),
-      );
     // Nur für die Lehrkraft: Abgabe abgeschlossen (Liste zeigt ✅)
     const fertig = el('label', 'korrektur-fertig');
     const haken = el('input');
@@ -998,6 +997,11 @@
     });
     fertig.append(haken, ' Fertig korrigiert');
     fuss.appendChild(fertig);
+    if (reiter === 3)
+      fuss.append(
+        knopf('📋 Feedback kopieren', 'rel-btn primary', () => feedbackKopieren()),
+        knopf('📋 Nur Fehler kopieren', 'rel-btn primary', () => feedbackKopieren(true)),
+      );
     leiste.appendChild(fuss);
   }
 
