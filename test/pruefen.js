@@ -1383,6 +1383,58 @@ pruefe('Korrektur: „Als alles richtig werten“ nennt Schreibfehler im Feedbac
   assert.strictEqual(Object.keys(a.zuordnung).length, 0, 'Zuordnungen zurückgenommen');
 });
 
+pruefe('Zu viel markierte Schlüssel: ✗ beim Primär- bzw. Fremdschlüssel, Übung besteht nicht', () => {
+  const falsch = (p) => p.gruppen.flat().filter((z) => !z.ok).map((z) => `${z.art}: ${z.text} – ${z.fehlt}`).join();
+  const sz = Szenario.pruefeSzenario(alsPruefung('uebung-1-hotel.json')).sz;
+  const state = ermLaden('uebung-1-hotel.json');
+  const gast = state.nodes.find((n) => n.name === 'Gast');
+  state.nodes.find((n) => n.name === 'Vorname').isPrimaryKey = true;
+  context.AppState = { state };
+  const p = Pruefung.punkteBerechnen(sz);
+  assert.strictEqual(falsch(p) + p.zusaetzlich.length, 'Primärschlüssel: Gast: Vorname – kein Primärschlüssel0');
+  assert(/Primärschlüssel \(3\/4\)\n✗ Gast: Vorname – kein Primärschlüssel/.test(Pruefung.feedbackText(p, true)));
+  const aufgabe = lernpfade.flatMap((l) => l.aufgaben).find((q) => q.masterlösung?.entities?.includes('Gast'));
+  assert.strictEqual(aufgabe.validator().message, '„Vorname“ bei „Gast“ ist kein Primärschlüssel.');
+
+  // Klasse falsch geschrieben: Die Zeile kommt mit der Zuordnung dazu, Handarbeit bleibt an ihrer Zeile
+  gast.name = 'Hotelgast';
+  const a = { zuordnung: {}, ...Pruefung.vergleichen(sz) };
+  const zimmer = () => a.punkte.gruppen.flat().find((z) => z.art === 'Primärschlüssel' && /^Zimmer/.test(z.text));
+  zimmer().ok = false;
+  Pruefung.zuordnen(sz, a, 'Entitätsklassen|Gast', { el: gast.id, name: 'Gast' });
+  assert(/Gast: Vorname – kein/.test(falsch(a.punkte)) && !zimmer().ok, falsch(a.punkte));
+
+  const rm = Szenario.pruefeSzenario(alsPruefung('uebung-1-hotel.json', 'rm')).sz;
+  const rels = loesung('uebung-1-hotel.json');
+  const attr = (name) => rels.find((r) => r.name === 'Gast').attrs.find((x) => x.name === name);
+  attr('Vorname').isPk = true;
+  attr('Telefon').isFk = true;
+  RelModel.setStudentRelations(kopie(rels));
+  const q = Pruefung.punkteBerechnen(rm);
+  assert.strictEqual(
+    falsch(q) + q.zusaetzlich.length,
+    'Primärschlüssel: Gast: Vorname – kein Primärschlüssel,Fremdschlüssel: Gast: Telefon – kein Fremdschlüssel0',
+  );
+});
+
+pruefe('Korrektur: Zusätzliches steht im Abschnitt seiner Art', () => {
+  const arten = (p) => p.zusaetzlich.map(Pruefung.zusatzArt).join();
+  const state = ermLaden('uebung-1-hotel.json');
+  state.nodes.push(
+    { id: 'x1', type: 'entity', name: 'Beziehung', x: 0, y: 0 },
+    { id: 'x2', type: 'relationship', name: 'mag', x: 0, y: 0 },
+    { id: 'x3', type: 'attribute', name: 'Farbe', x: 0, y: 0 },
+  );
+  context.AppState = { state };
+  const sz = Szenario.pruefeSzenario(alsPruefung('uebung-1-hotel.json')).sz;
+  assert.strictEqual(arten(Pruefung.punkteBerechnen(sz)), 'Entitätsklassen,Beziehungen,Attribute');
+  const rm = Szenario.pruefeSzenario(alsPruefung('uebung-1-hotel.json', 'rm')).sz;
+  const rels = loesung('uebung-1-hotel.json');
+  rels[0].attrs.push({ id: 'y1', name: 'Farbe', isPk: false, isFk: false });
+  RelModel.setStudentRelations([...kopie(rels), { id: 'y2', name: 'Rechnung', attrs: [] }, { id: 'y3', name: '', attrs: [{ id: 'y4', name: 'a' }] }]);
+  assert.strictEqual(arten(Pruefung.punkteBerechnen(rm)), 'Relationen,Relationen,Attribute');
+});
+
 pruefe('Lernpfade: „Gäste“ statt „Gast“ besteht nicht, der Hinweis nennt die Einzahl', () => {
   const aufgabe = lernpfade.flatMap((l) => l.aufgaben).find((q) => q.masterlösung?.entities?.includes('Gast'));
   const state = ermLaden('uebung-1-hotel.json');

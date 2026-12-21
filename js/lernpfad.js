@@ -297,7 +297,12 @@
       if (!entityCheck.passed) return entityCheck;
     }
 
-    return validateRelationshipRequirements(spec);
+    const relCheck = validateRelationshipRequirements(spec);
+    if (!relCheck.passed) return relCheck;
+    const zuViel = getExpertChecklistStatus(spec)
+      .primaryKeys.items.filter((i) => i.fehlt)
+      .map((i) => `„${i.name}“ bei „${i.wo}“ ist kein Primärschlüssel.`);
+    return zuViel.length ? { passed: false, error: zuViel[0], message: zuViel.join('\n') } : { passed: true };
   }
 
   /**
@@ -398,6 +403,19 @@
         primaryKeys.items.push({ label: `${entityName}.${pkName}`, ok });
       }
     }
+    // Zu viel markiert: richtige Attribute, die keine Primärschlüssel sind (fehlt: Grund in der Korrekturliste)
+    const zuVielePs = (besitzer, wo, namen, pks = []) => {
+      for (const name of namen || []) {
+        if (!besitzer || pks.some((pk) => normalizeName(pk) === normalizeName(name))) continue;
+        if (!getAttributeByName(besitzer.id, name)?.isPrimaryKey) continue;
+        primaryKeys.total++;
+        primaryKeys.items.push({ label: `${wo}.${name}`, ok: false, fehlt: 'kein Primärschlüssel', name, wo });
+      }
+    };
+    for (const name of spec.entities || [])
+      zuVielePs(getEntityByName(name), name, spec.attributes?.[name], toArray(spec.primaryKeys?.[name]));
+    for (const rel of spec.relationships || [])
+      zuVielePs(getRelationshipByName(rel.name, rel), rel.name, rel.attributes);
 
     return { entities, relationships, attributes, primaryKeys };
   }
@@ -716,6 +734,13 @@
         gemeldet.add(a);
         extras.push(text(`„${a.name.trim()}“ in „${solRel.name}“`));
       };
+      // Zu Unrecht markiert: als offene Zeile beim Primär- bzw. Fremdschlüssel (fehlt: Grund in der Korrekturliste)
+      const zuViel = (cat, a, grund) => {
+        if (gemeldet.has(a) || !String(a.name || '').trim()) return;
+        gemeldet.add(a);
+        tick(cat, `${solRel.name}.${a.name.trim()}`, false);
+        cat.items.at(-1).fehlt = grund;
+      };
       const erwartet = (a) => solRel.attrs.some((s) => !s.isFk && normalizeName(s.name) === normalizeName(a.name));
       R.unerwarteteAttribute(solRel, studRel.attrs, paare).forEach((a) =>
         melden(a, (wo) => `Attribut ${wo} ist nicht erwartet.`),
@@ -727,12 +752,13 @@
           // Ein passender Name, dem nur PS oder FS fehlt, zeigt schon das ✗ beim FS
           if (a.isFk && (!R.selbstFsPasst(a.name, solRel, solution) || selbstFs.length >= 2))
             melden(a, (wo) => `Attribut ${wo} ist nicht erwartet.`);
-          else if (a.isPk && !a.isFk && erwartet(a)) melden(a, (wo) => `${wo} ist kein Primärschlüssel.`);
+          else if (a.isPk && !a.isFk && erwartet(a)) zuViel(primaryKeys, a, 'kein Primärschlüssel');
           continue;
         }
-        if (a.isFk && ![...paare.values()].includes(a))
-          melden(a, (wo) => (erwartet(a) ? `${wo} ist kein Fremdschlüssel.` : `Attribut ${wo} ist nicht erwartet.`));
-        else if (a.isPk && !solPks.some((pk) => pkPasst(a, pk))) melden(a, (wo) => `${wo} ist kein Primärschlüssel.`);
+        if (a.isFk && ![...paare.values()].includes(a)) {
+          if (erwartet(a)) zuViel(foreignKeys, a, 'kein Fremdschlüssel');
+          else melden(a, (wo) => `Attribut ${wo} ist nicht erwartet.`);
+        } else if (a.isPk && !solPks.some((pk) => pkPasst(a, pk))) zuViel(primaryKeys, a, 'kein Primärschlüssel');
       }
     }
 

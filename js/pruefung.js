@@ -439,15 +439,19 @@
   // Zeile der Korrekturliste einem Element der Abgabe zuordnen (ziel: { el, name }, null: aufheben) und neu
   // vergleichen. Was die Lehrkraft von Hand geändert hat, bleibt.
   function zuordnen(sz, a, key, ziel) {
-    const vorher = punkteBerechnen(sz, a.zuordnung).gruppen.flat();
+    // Zeilen über ihren Text finden: Zu viel markierte Schlüssel kommen durch die Zuordnung dazu oder fallen weg
+    const nachKey = (p) => new Map(p.gruppen.flat().map((z) => [zeilenKey(z), z]));
+    const vorher = nachKey(punkteBerechnen(sz, a.zuordnung));
     if (ziel) a.zuordnung[key] = ziel;
     else delete a.zuordnung[key];
     const { punkte, offen } = vergleichen(sz, a.zuordnung);
     const alt = a.punkte;
-    const altZeilen = alt.gruppen.flat();
-    punkte.gruppen.flat().forEach((z, i) => {
-      if (altZeilen[i] && altZeilen[i].ok !== vorher[i].ok) z.ok = altZeilen[i].ok;
-      if (altZeilen[i]?.warFalsch) z.warFalsch = true;
+    const altZeilen = nachKey(alt);
+    punkte.gruppen.flat().forEach((z) => {
+      const altZeile = altZeilen.get(zeilenKey(z));
+      const roh = vorher.get(zeilenKey(z));
+      if (altZeile && roh && altZeile.ok !== roh.ok) z.ok = altZeile.ok;
+      if (altZeile?.warFalsch) z.warFalsch = true;
     });
     punkte.zusaetzlich.forEach((z) => (z.an = alt.zusaetzlich.some((x) => x.an && x.text === z.text)));
     a.punkte = { ...punkte, eigene: alt.eigene, kommentar: alt.kommentar, richtig: alt.richtig };
@@ -503,7 +507,7 @@
     const L = window.Lernpfad;
     const zeilen = (art, items, fehlt, beschriften = (i) => i.label.replace('.', ': '), frei = (i) => i.frei) =>
       items.map((i) => {
-        const z = { art, text: beschriften(i), fehlt, ok: i.ok };
+        const z = { art, text: beschriften(i), fehlt: i.fehlt ?? fehlt, ok: i.ok };
         const ids = !i.ok && frei(i)?.map((x) => x.id);
         if (ids?.length) offen.set(zeilenKey(z), { name: i.name ?? i.label, frei: ids });
         return z;
@@ -573,6 +577,15 @@
       kommentar: '',
     };
   }
+
+  // Abschnitt, in dem etwas Zusätzliches steht – nach dem ersten Wort der Meldung („Attribut „Farbe“ bei …“)
+  const ZUSATZ_ART = {
+    Entitätsklasse: 'Entitätsklassen',
+    Beziehung: 'Beziehungen',
+    Relation: 'Relationen',
+    Attribut: 'Attribute',
+  };
+  const zusatzArt = (z) => ZUSATZ_ART[/Entitätsklasse|Beziehung|Relation|Attribut/.exec(z.text)?.[0]];
 
   // „Beziehungen (3/4) · Kardinalitäten (2/4)“ – je Art die erfüllten Zeilen
   function gruppenTitel(gruppe) {
@@ -1462,27 +1475,39 @@
       spalten.append(...zeilen());
       ziel.appendChild(spalten);
     };
-    const extraAn = punkte.zusaetzlich.filter((z) => z.an).length;
+    // Zusätzliches steht bei seiner Art, zählt dort aber nicht mit; ohne passenden Abschnitt (die Lösung hat z. B.
+    // keine Beziehungen) in einem eigenen
+    const extraUnter = (extras) => {
+      const an = extras.filter((z) => z.an).length;
+      return extras.length ? `+ ${extras.length} zusätzlich${an ? ` (${an} ins Feedback)` : ''}` : '';
+    };
+    const extraZeilen = (extras) =>
+      extras.length
+        ? [el('div', 'korrektur-extra-titel', 'Zusätzlich im Modell – mit Haken ins Feedback:'), ...extras.map(extraZeile)]
+        : [];
+    const extrasZu = (g) => punkte.zusaetzlich.filter((z) => zusatzArt(z) === g[0].art);
+    const uebrige = punkte.zusaetzlich.filter((z) => !punkte.gruppen.some((g) => g[0].art === zusatzArt(z)));
     const abschnitte = [
       ...punkte.gruppen.map((g) => ({
         key: g[0].art,
         titel: gruppenTitel(g).replace(' · ', '\n'),
+        unter: extraUnter(extrasZu(g)),
         hinweis: `Klick auf eine Zeile wechselt zwischen ✓ und ✗.${
           g.some((z) => !z.ok && !zuordnung[zeilenKey(z)] && offen.has(zeilenKey(z)))
             ? ' Schreibfehler oder anderer Name: rechts das gemeinte Element wählen, dann wird neu verglichen.'
             : ''
         }`,
-        seite: zeilenSeite(() => g.map(listenZeile)),
+        seite: zeilenSeite(() => [...g.map(listenZeile), ...extraZeilen(extrasZu(g))]),
       })),
-      ...(punkte.zusaetzlich.length
+      ...(uebrige.length
         ? [
             {
               key: 'zusaetzlich',
-              titel: `Zusätzlich im Modell (${punkte.zusaetzlich.length})`,
-              unter: extraAn ? `(${extraAn} ins Feedback)` : '',
+              titel: 'Zusätzlich im Modell',
+              unter: extraUnter(uebrige),
               hinweis:
                 'Steht in der Abgabe, aber nicht in der Lösung – weder richtig noch falsch. Mit Haken kommt es ins Feedback.',
-              seite: zeilenSeite(() => punkte.zusaetzlich.map(extraZeile)),
+              seite: zeilenSeite(() => uebrige.map(extraZeile)),
             },
           ]
         : []),
@@ -1685,6 +1710,7 @@
     loesungZu,
     punkteBerechnen,
     feedbackText,
+    zusatzArt,
     korrekturOeffnen,
     korrekturBeenden,
     textmarker,
