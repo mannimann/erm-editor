@@ -1363,6 +1363,26 @@ pruefe('Korrektur: Entitätsklassen und Relationen in Einzahl oder Mehrzahl', ()
   assert.strictEqual(falsch(p) + p.zusaetzlich.length, '0', 'Relationenmodell');
 });
 
+pruefe('Korrektur: „Als alles richtig werten“ nennt Schreibfehler im Feedback, Aufheben nimmt alles zurück', () => {
+  const sz = Szenario.pruefeSzenario(alsPruefung('uebung-1-hotel.json')).sz;
+  const state = ermLaden('uebung-1-hotel.json');
+  const nenne = (alt, neu) => (state.nodes.find((n) => n.name === alt).name = neu);
+  nenne('Gast', 'Gsat'); // vertauscht
+  nenne('Nachname', 'Nachnahme'); // Attribut der falsch geschriebenen Klasse
+  nenne('Kategorie', 'Farbe'); // kein Schreibfehler
+  context.AppState = { state };
+  const a = { zuordnung: {}, ...Pruefung.vergleichen(sz) };
+  const vorher = JSON.stringify(a.punkte.gruppen);
+  Pruefung.alsRichtigWerten(sz, a, true);
+  assert.strictEqual(
+    Pruefung.feedbackText(a.punkte, true),
+    'Alles richtig\n✓ Gast (geschrieben: „Gsat“)\n✓ Gast: Nachname (geschrieben: „Nachnahme“)',
+  );
+  Pruefung.alsRichtigWerten(sz, a, false);
+  assert.strictEqual(JSON.stringify(a.punkte.gruppen), vorher, 'wie vorher');
+  assert.strictEqual(Object.keys(a.zuordnung).length, 0, 'Zuordnungen zurückgenommen');
+});
+
 pruefe('Lernpfade: „Gäste“ statt „Gast“ besteht nicht, der Hinweis nennt die Einzahl', () => {
   const aufgabe = lernpfade.flatMap((l) => l.aufgaben).find((q) => q.masterlösung?.entities?.includes('Gast'));
   const state = ermLaden('uebung-1-hotel.json');

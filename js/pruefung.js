@@ -440,7 +440,7 @@
   // vergleichen. Was die Lehrkraft von Hand geändert hat, bleibt.
   function zuordnen(sz, a, key, ziel) {
     const vorher = punkteBerechnen(sz, a.zuordnung).gruppen.flat();
-    if (ziel) a.zuordnung[key] = { el: ziel.el, name: ziel.name };
+    if (ziel) a.zuordnung[key] = ziel;
     else delete a.zuordnung[key];
     const { punkte, offen } = vergleichen(sz, a.zuordnung);
     const alt = a.punkte;
@@ -452,6 +452,49 @@
     punkte.zusaetzlich.forEach((z) => (z.an = alt.zusaetzlich.some((x) => x.an && x.text === z.text)));
     a.punkte = { ...punkte, eigene: alt.eigene, kommentar: alt.kommentar, richtig: alt.richtig };
     a.offen = offen;
+  }
+
+  // Zahl der Tippfehler zwischen zwei Namen: Zeichen zu viel, zu wenig, falsch oder mit dem nächsten vertauscht
+  function tippfehler(a, b) {
+    const [x, y] = [a, b].map(window.RelModel.normalizeName);
+    const d = Array.from({ length: x.length + 1 }, (_, i) => [i]);
+    for (let j = 1; j <= y.length; j++) d[0][j] = j;
+    for (let i = 1; i <= x.length; i++)
+      for (let j = 1; j <= y.length; j++) {
+        d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+        if (i > 1 && j > 1 && x[i - 1] === y[j - 2] && x[i - 2] === y[j - 1])
+          d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      }
+    return d[x.length][y.length];
+  }
+
+  // „Als alles richtig werten“ setzen oder aufheben. Vorher werden offene Zeilen ähnlich geschriebenen Elementen
+  // zugeordnet, damit die Schreibfehler im Feedback stehen; Aufheben nimmt auch diese Zuordnungen zurück (auto).
+  function alsRichtigWerten(sz, a, an) {
+    if (!an) {
+      richtigSetzen(a.punkte, false);
+      Object.keys(a.zuordnung)
+        .filter((key) => a.zuordnung[key].auto)
+        .forEach((key) => zuordnen(sz, a, key, null));
+      return;
+    }
+    // Ein Tippfehler je 4 Zeichen, mindestens einer; der ähnlichste Name gewinnt
+    const aehnlich = (o) =>
+      o.frei
+        .map((f) => ({ ...f, fehler: tippfehler(f.name, o.name) }))
+        .filter((f) => f.fehler <= Math.max(1, Math.floor(o.name.length / 4)))
+        .sort((x, y) => x.fehler - y.fehler)[0];
+    // Nach jeder Zuordnung neu suchen: Mit der Entitätsklasse werden auch ihre Attribute vergleichbar
+    for (;;) {
+      const ziele = a.punkte.gruppen
+        .flat()
+        .filter((z) => !z.ok && !a.zuordnung[zeilenKey(z)] && a.offen.has(zeilenKey(z)))
+        .map((z) => ({ key: zeilenKey(z), name: a.offen.get(zeilenKey(z)).name, f: aehnlich(a.offen.get(zeilenKey(z))) }));
+      const ziel = ziele.filter((z) => z.f).sort((x, y) => x.f.fehler - y.f.fehler)[0];
+      if (!ziel) break;
+      zuordnen(sz, a, ziel.key, { el: ziel.f.el, name: ziel.name, auto: true });
+    }
+    richtigSetzen(a.punkte, true);
   }
 
   // Korrekturliste aus dem geladenen Modell (ER-Modell bzw. Relationen der Abgabe) und der Musterlösung.
@@ -610,7 +653,10 @@
     Object.fromEntries(
       Object.entries(z && typeof z === 'object' ? z : {})
         .filter(([, ziel]) => ziel?.el && ziel.name)
-        .map(([key, ziel]) => [key.slice(0, 500), { el: text(ziel.el, 24), name: text(ziel.name, 200) }]),
+        .map(([key, ziel]) => [
+          key.slice(0, 500),
+          { el: text(ziel.el, 24), name: text(ziel.name, 200), ...(ziel.auto && { auto: true }) },
+        ]),
     );
 
   function gespeicherteKorrektur() {
@@ -1467,13 +1513,13 @@
         richtig ? '✓ Alles richtig ✕' : 'Als alles richtig werten',
         `korrektur-alles-richtig${richtig ? '' : ' aus'}`,
         () => {
-          richtigSetzen(punkte, !richtig);
+          alsRichtigWerten(sz, aktuell, !richtig);
           neuZeichnen();
         },
       );
       b.title = richtig
         ? 'Von dir gesetzt – Klick hebt es auf'
-        : 'Alle Zeilen auf ✓, Zusätzliches im Modell gelten lassen – lässt sich wieder aufheben';
+        : 'Alle Zeilen auf ✓, Zusätzliches im Modell gelten lassen; Schreibfehler stehen im Feedback – lässt sich wieder aufheben';
       reiter.appendChild(b);
     }
     abschnitte.forEach((a, i) => {
@@ -1635,6 +1681,7 @@
     vergleichen,
     zuordnen,
     richtigSetzen,
+    alsRichtigWerten,
     loesungZu,
     punkteBerechnen,
     feedbackText,
