@@ -101,6 +101,16 @@ pruefe('Namen: Schreibweisen aus dem Umbauplan gelten als gleich', () => {
   assert.notStrictEqual(N('Name'), N('Vorname'));
 });
 
+pruefe('Namen: „Nummer“ und die Kurzform „Nr“ gelten als gleich, auch bei Fremdschlüsseln', () => {
+  for (const kurz of ['PersonalNr', 'personalnr', 'Personal-Nr.', 'Personal Nr', 'personal_nummer'])
+    assert.strictEqual(N(kurz), N('Personalnummer'), kurz);
+  assert.notStrictEqual(N('PersonalNr'), N('KundenNr'));
+  assert(RelModel.fkRawNameMatches('PersonalNr-Chef', 'Personalnummer'), 'Fremdschlüssel mit Zusatz');
+  assert(RelModel.fkRawNameMatches('fk_Schülernummer', 'SchülerNr'), 'umgekehrt');
+  assert(RelModel.selfRefFkRawNameMatchesBase('Schülernummer2', 'SchülerNr'), 'Selbstbeziehung');
+  assert.strictEqual(RelModel.foldName('Personalnummer'), 'personalnummer', 'SQL-Spalte bleibt wie geschrieben');
+});
+
 // ---- 2. Eindeutige Namen ----
 function eindeutig(namen, wo) {
   const gesehen = new Map();
@@ -1295,6 +1305,81 @@ pruefe('Korrektur: anders geschriebene Elemente zuordnen – danach zählen auch
     assert.strictEqual(offene(b), 0, `${datei}: ${zeilen(b).filter((z) => !z.ok).map((z) => z.text)}`);
     assert.strictEqual(namen(), vorher, 'Relationen der Abgabe unverändert');
   }
+});
+
+pruefe('Korrektur: Entitätsklassen und Relationen in Einzahl oder Mehrzahl', () => {
+  const gleich = Lernpfad.einzahlMehrzahl;
+  for (const [a, b] of [
+    ['Buch', 'Bücher'],
+    ['Schulbuch', 'Schulbuecher'],
+    ['Arzt', 'Ärzte'],
+    ['Kunde', 'kunden'],
+    ['Mitglied', 'Mitglieder'],
+    ['Lehrerin', 'Lehrerinnen'],
+    ['Auto', 'Autos'],
+    ['Firma', 'Firmen'],
+    ['Museum', 'Museen'],
+    ['Praktikum', 'Praktika'],
+    ['Zeugnis', 'Zeugnisse'],
+    ['Raum', 'Räume'],
+  ])
+    assert(gleich(a, b) && gleich(b, a), `${a} = ${b}`);
+  for (const [a, b] of [
+    ['Spiel', 'Spieler'],
+    ['Verkauf', 'Verkäufer'],
+    ['Besuch', 'Besucher'],
+    ['Lehre', 'Lehrer'],
+    ['Arbeit', 'Arbeiter'],
+    ['Lehrer', 'Lehrerin'],
+  ])
+    assert(!gleich(a, b) && !gleich(b, a), `${a} ≠ ${b}`);
+
+  // Keine zwei Entitätsklassen der eingebauten Übungen gelten als Einzahl und Mehrzahl
+  for (const datei of fs.readdirSync(FILES).filter((f) => f.endsWith('.json'))) {
+    const namen = ermLaden(datei).nodes.filter((n) => n.type === 'entity').map((n) => n.name);
+    namen.forEach((a, i) => namen.slice(i + 1).forEach((b) => assert(!gleich(a, b), `${datei}: ${a}, ${b}`)));
+  }
+
+  const falsch = (p) => p.gruppen.flat().filter((z) => !z.ok).map((z) => z.text).join();
+  const sz = Szenario.pruefeSzenario(alsPruefung('uebung-1-hotel.json')).sz;
+  const state = ermLaden('uebung-1-hotel.json');
+  const gast = state.nodes.find((n) => n.name === 'Gast');
+  gast.name = 'Gäste';
+  context.AppState = { state };
+  let p = Pruefung.punkteBerechnen(sz);
+  assert.strictEqual(falsch(p) + p.zusaetzlich.length, '0', 'ER-Modell');
+  assert.strictEqual(Pruefung.feedbackText(p, true), 'Alles richtig\n✓ Gast (geschrieben: „Gäste“)');
+  assert.strictEqual(gast.name, 'Gäste', 'Abgabe unverändert');
+  // „Gast“ steht schon da: „Gäste“ ist dann eine Klasse zu viel
+  state.nodes.push({ id: 'x1', type: 'entity', name: 'Gast', x: 0, y: 0 });
+  p = Pruefung.punkteBerechnen(sz);
+  assert(p.zusaetzlich.some((z) => /„Gäste“/.test(z.text)), 'genauer Name geht vor');
+
+  const rm = Szenario.pruefeSzenario(alsPruefung('uebung-1-hotel.json', 'rm')).sz;
+  const rels = loesung('uebung-1-hotel.json');
+  rels.find((r) => r.name === 'Gast').name = 'Gäste';
+  RelModel.setStudentRelations(kopie(rels));
+  p = Pruefung.punkteBerechnen(rm);
+  assert.strictEqual(falsch(p) + p.zusaetzlich.length, '0', 'Relationenmodell');
+});
+
+pruefe('Lernpfade: „Gäste“ statt „Gast“ besteht nicht, der Hinweis nennt die Einzahl', () => {
+  const aufgabe = lernpfade.flatMap((l) => l.aufgaben).find((q) => q.masterlösung?.entities?.includes('Gast'));
+  const state = ermLaden('uebung-1-hotel.json');
+  context.AppState = { state };
+  assert(aufgabe.validator().passed, 'Musterlösung');
+  state.nodes.find((n) => n.name === 'Gast').name = 'Gäste';
+  const r = aufgabe.validator();
+  assert(!r.passed);
+  assert.strictEqual(r.message, 'Nenne die Entitätsklasse „Gäste“ in „Gast“ um. Entitätsklassen stehen in der Einzahl.');
+  state.nodes.find((n) => n.name === 'Gäste').name = 'Rechnung';
+  assert(!aufgabe.validator().message, 'sonst kein Lösungshinweis');
+  assert.strictEqual(
+    Lernpfad.zahlHinweis('Buch', [{ name: 'Bücher' }], 'Relation'),
+    'Nenne die Relation „Bücher“ in „Buch“ um. Relationen stehen in der Einzahl.',
+  );
+  assert.strictEqual(Lernpfad.zahlHinweis('Daten', [{ name: 'Date' }]), 'Nenne die Entitätsklasse „Date“ in „Daten“ um.');
+  assert.strictEqual(Lernpfad.zahlHinweis('Buch', [{ name: 'Buch' }, { name: 'Bücher' }]), null);
 });
 
 pruefe('Korrektur: „Alles richtig“ von Hand setzen und wieder aufheben', () => {

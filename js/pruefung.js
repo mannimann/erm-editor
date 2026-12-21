@@ -359,11 +359,34 @@
   // Relationen ihre Stelle: „2“, Attribut „2.0“), name: Name in der Lösung ----
   const zeilenKey = (z) => `${z.art}|${z.text}`;
 
-  // Elemente der geladenen Abgabe: [{ el, id, name }]
+  // Entitätsklassen und Relationen, die nur in der anderen Zahl stehen („Bücher“ statt „Buch“), von selbst zuordnen.
+  // Genaue Namen und die Zuordnung der Lehrkraft gehen vor. Format wie zuordnung
+  function mehrzahlZuordnung(sz, zuordnung, alle) {
+    const N = window.RelModel.normalizeName;
+    const art = sz.aufgabe === 'erm' ? 'Entitätsklassen' : 'Relationen';
+    const namen =
+      sz.aufgabe === 'erm'
+        ? window.Lernpfad.masterAusErm(sz.erm, sz.kardinalitaeten).entities
+        : window.RelModel.getCheckSolution().map((r) => r.name);
+    const vergeben = Object.values(zuordnung).map((z) => z.el);
+    const klassen = alle.filter((e) => e.klasse && String(e.name || '').trim());
+    const frei = klassen.filter((e) => !vergeben.includes(e.el) && !namen.some((n) => N(n) === N(e.name)));
+    const ergebnis = {};
+    namen.forEach((name) => {
+      const key = zeilenKey({ art, text: name });
+      if (zuordnung[key] || klassen.some((e) => N(e.name) === N(name))) return;
+      const i = frei.findIndex((e) => window.Lernpfad.einzahlMehrzahl(e.name, name));
+      if (i >= 0) ergebnis[key] = { el: frei.splice(i, 1)[0].el, name };
+    });
+    return ergebnis;
+  }
+
+  // Elemente der geladenen Abgabe: [{ el, id, name, klasse (Entitätsklasse oder Relation) }]
   function elemente(sz) {
-    if (sz.aufgabe === 'erm') return window.AppState.state.nodes.map((n) => ({ el: n.id, id: n.id, name: n.name }));
+    if (sz.aufgabe === 'erm')
+      return window.AppState.state.nodes.map((n) => ({ el: n.id, id: n.id, name: n.name, klasse: n.type === 'entity' }));
     return window.RelModel.getStudentRelations().flatMap((r, i) => [
-      { el: `${i}`, id: r.id, name: r.name },
+      { el: `${i}`, id: r.id, name: r.name, klasse: true },
       ...r.attrs.map((a, j) => ({ el: `${i}.${j}`, id: a.id, name: a.name })),
     ]);
   }
@@ -396,8 +419,9 @@
   }
 
   // Korrekturliste und dazu, was sich noch zuordnen lässt: offen: Map Zeile → { name, frei: [{ el, name }] }
-  function vergleichen(sz, zuordnung = {}) {
+  function vergleichen(sz, vonHand = {}) {
     const alle = elemente(sz);
+    const zuordnung = { ...mehrzahlZuordnung(sz, vonHand, alle), ...vonHand };
     const offen = new Map();
     const punkte = mitZuordnung(sz, zuordnung, () => punkteAusModell(sz, offen));
     offen.forEach((o) => (o.frei = o.frei.map((id) => alle.find((e) => e.id === id)).filter(Boolean)));

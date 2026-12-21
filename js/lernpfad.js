@@ -11,13 +11,48 @@
   }
 
   // Gemeinsame Normalisierung mit dem Relationenmodell (relmodel.js): Groß-/Kleinschreibung,
-  // Leerzeichen, _ und - egal, ä = ae, ö = oe, ü = ue, ß = ss.
+  // Leerzeichen, _ und - egal, ä = ae, ö = oe, ü = ue, ß = ss, Nummer = Nr.
   const normalizeName = window.RelModel.normalizeName;
 
   function getEntityByName(name) {
     const normalized = normalizeName(name);
     return S().nodes?.find((n) => n.type === 'entity' && normalizeName(n.name) === normalized) || null;
   }
+
+  // Letzter Vokal als Umlaut: „Buch“ → „Büch“
+  const UMLAUT = { au: 'äu', a: 'ä', o: 'ö', u: 'ü', Au: 'Äu', A: 'Ä', O: 'Ö', U: 'Ü' };
+  const mitUmlaut = (name) => name.replace(/(au|a|o|u)(?=[^aouäöü]*$)/i, (v) => UMLAUT[v] || v);
+
+  // Mehrzahl mit „-er“ nur bei diesen Wörtern (auch am Ende: „Mitglied“, „Schulbuch“) – sonst gälte „Spieler“ als
+  // Mehrzahl von „Spiel“ und „Verkäufer“ als die von „Verkauf“.
+  // ponytail: feste Endungen statt Grammatik; in der Korrektur ordnet die Lehrkraft zu, was fehlt
+  const MEHRZAHL_ER =
+    /(buch|kind|bild|haus|land|feld|glied|fach|rad|band|blatt|amt|mann|wort|dorf|bad|dach|glas|lied|kleid|schild|schloss|wald|tuch|brett|volk|gut|geld|nest|rind|huhn|kalb|spital)$/i;
+
+  // Ist b die Mehrzahl von a? „Buch“ → „Bücher“, „Arzt“ → „Ärzte“, „Firma“ → „Firmen“
+  function istMehrzahl(a, b) {
+    const n = String(a).trim();
+    const endungen = ['', 'e', 'en', 'n', 's', 'nen', 'se', ...(MEHRZAHL_ER.test(n) ? ['er'] : [])];
+    return [...endungen.flatMap((e) => [n + e, mitUmlaut(n) + e]), n.replace(/(um|a)$/, 'en'), n.replace(/um$/, 'a')]
+      .map(normalizeName)
+      .includes(normalizeName(b));
+  }
+  const einzahlMehrzahl = (a, b) => istMehrzahl(a, b) || istMehrzahl(b, a);
+
+  // Steht name im Modell nur in der anderen Zahl („Bücher“ statt „Buch“)? Dann ein Hinweis, sonst null.
+  // vorhanden: Entitätsklassen bzw. Relationen des Schülers
+  function zahlHinweis(name, vorhanden, art = 'Entitätsklasse') {
+    if (vorhanden.some((x) => normalizeName(x.name) === normalizeName(name))) return null;
+    const x = vorhanden.find((v) => String(v.name || '').trim() && einzahlMehrzahl(name, v.name));
+    if (!x) return null;
+    const grund = istMehrzahl(name, x.name) ? ` ${art}${art === 'Relation' ? 'e' : ''}n stehen in der Einzahl.` : '';
+    return `Nenne die ${art} „${x.name.trim()}“ in „${name}“ um.${grund}`;
+  }
+  const entitaetenZahlHinweis = (name) =>
+    zahlHinweis(
+      name,
+      (S().nodes || []).filter((n) => n.type === 'entity'),
+    );
 
   function getAttributeByName(parentId, name) {
     const normalized = normalizeName(name);
@@ -252,6 +287,10 @@
     if (!spec) {
       return { passed: false, error: 'Für diese Aufgabe ist keine Musterlösung hinterlegt.' };
     }
+
+    // Szenarien zeigen beim Überprüfen nur message, keine Lösungshinweise – dieser verrät nichts Neues
+    const zahl = (spec.entities || []).map(entitaetenZahlHinweis).filter(Boolean);
+    if (zahl.length) return { passed: false, error: zahl[0], message: zahl.join('\n') };
 
     for (const entityName of spec.entities || []) {
       const entityCheck = validateEntityRequirements(entityName, spec);
@@ -493,6 +532,12 @@
 
   // ---- Hilfsfunktionen für Relationenmodell-Validatoren ----
 
+  // Meldung zu einer fehlenden Relation
+  function relationFehlt(name) {
+    const rels = window.RelModel?.getStudentRelations?.() || [];
+    return zahlHinweis(name, rels, 'Relation') || `Die Relation „${name}“ fehlt.`;
+  }
+
   function getStudentRelByName(name) {
     const rels = window.RelModel?.getStudentRelations?.() || [];
     const n = normalizeName(name);
@@ -545,7 +590,7 @@
 
   // Relation mit Attributen und Primärschlüsseln prüfen; liefert den ersten Fehler als Text.
   function checkStudentRelation(relName, attrs, pks = []) {
-    if (!getStudentRelByName(relName)) return `Die Relation „${relName}“ fehlt.`;
+    if (!getStudentRelByName(relName)) return relationFehlt(relName);
     for (const attr of attrs) {
       if (!studentRelHasAttr(relName, attr)) return `Bei der Relation „${relName}“ fehlt das Attribut „${attr}“.`;
     }
@@ -756,7 +801,11 @@
       theory: `<p><strong>Mehrere Entitätsklassen:</strong> Realistische Systeme brauchen oft mehrere Entitätsklassen, die miteinander in Beziehung stehen.</p>`,
       objective: `<p>Erstelle eine neue Entitätsklasse mit dem Namen <strong>„Klasse“</strong>.</p>`,
       validator: function () {
-        if (!getEntityByName('Klasse')) return { passed: false, error: 'Die Entitätsklasse „Klasse“ existiert nicht.' };
+        if (!getEntityByName('Klasse'))
+          return {
+            passed: false,
+            error: entitaetenZahlHinweis('Klasse') || 'Die Entitätsklasse „Klasse“ existiert nicht.',
+          };
         return { passed: true };
       },
     },
@@ -1685,7 +1734,7 @@
         <p><strong>Hinweis:</strong> Klicke in der rechten Seitenleiste auf „+ Relation hinzufügen“.</p>`,
       validator: function () {
         for (const name of ['Schüler', 'Klasse', 'Lehrer']) {
-          if (!getStudentRelByName(name)) return { passed: false, error: `Die Relation „${name}“ fehlt.` };
+          if (!getStudentRelByName(name)) return { passed: false, error: relationFehlt(name) };
         }
         return { passed: true };
       },
@@ -2593,9 +2642,8 @@
   // Wortformen eines Namens mit Mehrzahl- und Fallendungen, auch mit Umlaut: „Ärzte“ zu „Arzt“,
   // „Behandlungen“ zu „Behandlung“, „Räume“ zu „Raum“.
   // ponytail: feste Endungsliste statt Grammatik – unregelmäßige Formen werden nicht erkannt.
-  const UMLAUT = { au: 'äu', a: 'ä', o: 'ö', u: 'ü', Au: 'Äu', A: 'Ä', O: 'Ö', U: 'Ü' };
   function wortformen(name) {
-    const umlaut = name.replace(/(au|a|o|u)(?=[^aouäöü]*$)/i, (v) => UMLAUT[v] || v);
+    const umlaut = mitUmlaut(name);
     return new Set(
       ['', 'e', 'en', 'n', 'er', 'ern', 's', 'es', 'nen'].flatMap((e) => [name + e, umlaut + e]).map(normalizeName),
     );
@@ -2894,6 +2942,8 @@
     getExpertChecklistStatus,
     getRelmodelChecklistStatus,
     zusaetzlicheErmElemente,
+    einzahlMehrzahl,
+    zahlHinweis,
   });
   // Liefert eine Aufgaben-Definition nach Lernpfad und Nummer (für Tooltips/Labels)
   LernpfadManager.getAufgabeByNumber = function (mode, number) {

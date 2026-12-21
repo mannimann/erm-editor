@@ -18,9 +18,15 @@
       .replace(/ß/g, 'ss');
   }
 
+  // Zum Vergleichen gilt auch die Kurzform: „Personalnummer“ = „PersonalNr“ = „Personal-Nr.“. Nicht in foldName:
+  // js/sql.js bildet daraus die Spaltennamen, und die bleiben, wie der Schüler sie schreibt.
+  function vergleichsName(s) {
+    return foldName(s).replace(/nummer/g, 'nr').replace(/nr\./g, 'nr');
+  }
+
   // ... und Leerzeichen, _ und - werden ignoriert („Lehrer Kürzel“ = „lehrer_kuerzel“ = „Lehrer-Kürzel“).
   function normalizeName(s) {
-    return foldName(s).replace(/[\s_‐-―-]+/g, '');
+    return vergleichsName(s).replace(/[\s_‐-―-]+/g, '');
   }
 
   function isNameSeparator(c) {
@@ -61,8 +67,8 @@
    */
   function fkRawNameMatches(studentRaw, solutionRaw) {
     if (normAttr(studentRaw) === normAttr(solutionRaw)) return true;
-    const s = foldName(stripForeignKeyMarker(studentRaw));
-    const base = foldName(stripForeignKeyMarker(solutionRaw));
+    const s = vergleichsName(stripForeignKeyMarker(studentRaw));
+    const base = vergleichsName(stripForeignKeyMarker(solutionRaw));
     if (base.length < 2 || s.length <= base.length + 1) return false;
     for (let i = s.indexOf(base); i !== -1; i = s.indexOf(base, i + 1)) {
       const davor = i === 0 || isNameSeparator(s[i - 1]);
@@ -77,8 +83,8 @@
    */
   function selfRefFkRawNameMatchesBase(studentRaw, basePkRaw) {
     if (fkRawNameMatches(studentRaw, basePkRaw)) return true;
-    const s = foldName(stripForeignKeyMarker(studentRaw));
-    const base = foldName(stripForeignKeyMarker(basePkRaw));
+    const s = vergleichsName(stripForeignKeyMarker(studentRaw));
+    const base = vergleichsName(stripForeignKeyMarker(basePkRaw));
     return s.startsWith(base) && /^\d+$/.test(s.slice(base.length));
   }
 
@@ -1608,7 +1614,8 @@
         if (isNm) {
           missingNmRelations.push(`Beziehungstabelle <strong>${rel.name}</strong> (aus der n:m-Beziehung) fehlt.`);
         } else {
-          missingRelations.push(`Relation <strong>${rel.name}</strong> fehlt.`);
+          const zahl = window.Lernpfad?.zahlHinweis?.(rel.name, _studentRelations, 'Relation');
+          missingRelations.push(`Relation <strong>${rel.name}</strong> fehlt.${zahl ? ` ${zahl}` : ''}`);
         }
       }
     });
