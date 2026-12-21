@@ -4955,6 +4955,7 @@ button.korrektur-alles-richtig:hover {
   display: flex;
   align-items: center;
   gap: 5px;
+  margin: 0 auto 0 6px; /* beim Namen, die Knöpfe rechts */
   font-size: 0.8rem;
   color: #cbd5e1;
   cursor: pointer;
@@ -4966,7 +4967,7 @@ button.korrektur-alles-richtig:hover {
 }
 
 .korrektur-wo {
-  flex: 1 1 120px;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   font-size: 0.8rem;

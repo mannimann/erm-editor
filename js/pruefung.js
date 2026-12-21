@@ -1323,15 +1323,6 @@
     vorKnopf.disabled = vor === undefined;
     vorKnopf.title = 'Nächste Abgabe';
     fuss.append(zurueckKnopf, vorKnopf, wo);
-    if (sz.aufgabe === 'erm') {
-      const muster = knopf('🔍 Musterlösung', 'rel-btn korrektur-muster-knopf', () => {
-        korrektur.muster = !korrektur.muster;
-        zeichnen();
-      });
-      muster.title = 'Musterlösung neben der Abgabe zeigen';
-      muster.setAttribute('aria-pressed', String(!!korrektur.muster));
-      fuss.appendChild(muster);
-    }
     // Nur für die Lehrkraft: Abgabe abgeschlossen (Liste zeigt ✅)
     const fertig = el('label', 'korrektur-fertig');
     const haken = el('input');
@@ -1344,6 +1335,15 @@
     });
     fertig.append(haken, ' Fertig korrigiert');
     fuss.appendChild(fertig);
+    if (sz.aufgabe === 'erm') {
+      const muster = knopf('🔍 Musterlösung', 'rel-btn korrektur-muster-knopf', () => {
+        korrektur.muster = !korrektur.muster;
+        zeichnen();
+      });
+      muster.title = 'Musterlösung neben der Abgabe zeigen';
+      muster.setAttribute('aria-pressed', String(!!korrektur.muster));
+      fuss.appendChild(muster);
+    }
     if (reiter === 3)
       fuss.append(
         knopf('📋 Feedback kopieren', 'rel-btn primary', () => feedbackKopieren()),
