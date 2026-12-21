@@ -334,7 +334,7 @@
         attributes.total++;
         const found = entity ? !!getAttributeByName(entity.id, attrName) : false;
         if (found) attributes.done++;
-        attributes.items.push({ label: `${entityName}.${attrName}`, ok: found });
+        attributes.items.push({ label: `${entityName}.${attrName}`, ok: found, name: attrName, besitzer: entity?.id });
       }
     }
     // Relationship attributes
@@ -344,7 +344,7 @@
         const relNode = getRelationshipByName(rel.name, rel);
         const found = relNode ? !!getAttributeByName(relNode.id, attrName) : false;
         if (found) attributes.done++;
-        attributes.items.push({ label: `${rel.name}.${attrName}`, ok: found });
+        attributes.items.push({ label: `${rel.name}.${attrName}`, ok: found, name: attrName, besitzer: relNode?.id });
       }
     }
 
@@ -363,7 +363,8 @@
     return { entities, relationships, attributes, primaryKeys };
   }
 
-  // Elemente im Modell, die zu keinem Element der Musterlösung passen (Korrekturliste der Prüfung)
+  // Elemente im Modell, die zu keinem Element der Musterlösung passen (Korrekturliste der Prüfung):
+  // [{ node, besitzer (Id, nur bei Attributen), text }]
   function zusaetzlicheErmElemente(spec) {
     const erkannt = new Set();
     const merke = (node) => node && erkannt.add(node.id);
@@ -377,21 +378,20 @@
       merke(relNode);
       if (relNode) (rel.attributes || []).forEach((a) => merke(getAttributeByName(relNode.id, a)));
     }
-    const besitzer = (attr) =>
-      getNodeName(
-        S()
-          .edges.filter((e) => e.edgeType === 'attribute' && [e.fromId, e.toId].includes(attr.id))
-          .map((e) => (e.fromId === attr.id ? e.toId : e.fromId))[0],
-      );
+    const besitzerId = (attr) =>
+      S()
+        .edges.filter((e) => e.edgeType === 'attribute' && [e.fromId, e.toId].includes(attr.id))
+        .map((e) => (e.fromId === attr.id ? e.toId : e.fromId))[0];
     return (S().nodes || [])
       .filter((n) => !erkannt.has(n.id) && String(n.name || '').trim())
-      .map((n) =>
-        n.type === 'entity'
-          ? `Entitätsklasse „${n.name.trim()}“ ist nicht Teil der Lösung.`
-          : n.type === 'relationship'
-            ? `Beziehung „${n.name.trim()}“ ist nicht Teil der Lösung.`
-            : `Attribut „${n.name.trim()}“${besitzer(n) ? ` bei „${besitzer(n)}“` : ''} ist nicht erwartet.`,
-      );
+      .map((node) => {
+        const name = `„${node.name.trim()}“`;
+        if (node.type === 'entity') return { node, text: `Entitätsklasse ${name} ist nicht Teil der Lösung.` };
+        if (node.type === 'relationship') return { node, text: `Beziehung ${name} ist nicht Teil der Lösung.` };
+        const besitzer = besitzerId(node);
+        const bei = getNodeName(besitzer);
+        return { node, besitzer, text: `Attribut ${name}${bei ? ` bei „${bei}“` : ''} ist nicht erwartet.` };
+      });
   }
 
   /**
@@ -596,16 +596,18 @@
     const attributes = { total: 0, done: 0, items: [] };
     const primaryKeys = { total: 0, done: 0, items: [] };
     const foreignKeys = { total: 0, done: 0, items: [] };
-    const tick = (cat, label, ok) => {
+    // name, frei: Name in der Lösung und was der Schüler damit gemeint haben kann (Zuordnen in der Korrektur)
+    const tick = (cat, label, ok, name, frei) => {
       cat.total++;
       if (ok) cat.done++;
-      cat.items.push({ label, ok });
+      cat.items.push({ label, ok, name, frei });
     };
-    const extras = studentRels
-      .filter(
-        (r) => String(r.name || '').trim() && !solution.some((s) => normalizeName(s.name) === normalizeName(r.name)),
-      )
-      .map((r) => `Relation „${r.name.trim()}“ ist nicht Teil der Lösung.`);
+    const nichtDabei = (liste, erwartet) =>
+      liste.filter(
+        (x) => String(x.name || '').trim() && !erwartet.some((s) => normalizeName(s.name) === normalizeName(x.name)),
+      );
+    const fremdeRels = nichtDabei(studentRels, solution);
+    const extras = fremdeRels.map((r) => `Relation „${r.name.trim()}“ ist nicht Teil der Lösung.`);
     // Wie removeCompletelyEmptyRelations: eine gerade angelegte, noch leere Relation zählt nicht
     if (studentRels.some((r) => !String(r.name || '').trim() && r.attrs.some((a) => String(a.name || '').trim())))
       extras.push('Eine Relation hat noch keinen Namen.');
@@ -624,6 +626,8 @@
         relations,
         solRel.name,
         studentRels.some((r) => normalizeName(r.name) === normalizeName(solRel.name)),
+        solRel.name,
+        fremdeRels,
       );
 
       // Dieselben Regeln wie die Prüfung in relmodel.js: Fremdschlüssel nach Name oder Rolle zugeordnet,
@@ -634,12 +638,16 @@
       // ok für einen Fremdschlüssel der Lösung; bei der Selbstbeziehung zählt die Anzahl
       const fkOk = (solAttr) =>
         selbst ? selbstFs.length > solRel.attrs.filter((a) => a.isFk).indexOf(solAttr) : paare.has(solAttr);
+      const erkannteFs = selbst ? selbstFs : [...paare.values()];
+      const frei = nichtDabei(studRel.attrs, solRel.attrs).filter((a) => !erkannteFs.includes(a));
 
       for (const attr of solRel.attrs.filter((a) => !a.isFk)) {
         tick(
           attributes,
           `${solRel.name}.${attr.name}`,
           studRel.attrs.some((a) => normalizeName(a.name) === normalizeName(attr.name)),
+          attr.name,
+          frei,
         );
       }
       const solPks = solRel.attrs.filter((a) => a.isPk);
@@ -653,7 +661,8 @@
           : studRel.attrs.some((a) => a.isPk && pkPasst(a, pk));
         tick(primaryKeys, `${solRel.name}.${pk.name}`, ok);
       });
-      for (const fk of solRel.attrs.filter((a) => a.isFk)) tick(foreignKeys, `${solRel.name}.${fk.name}`, fkOk(fk));
+      for (const fk of solRel.attrs.filter((a) => a.isFk))
+        tick(foreignKeys, `${solRel.name}.${fk.name}`, fkOk(fk), fk.name, frei);
 
       // Was die Prüfung sonst noch bemängelt (Korrekturliste): unerwartete Attribute, falsche Markierungen
       const gemeldet = new Set();

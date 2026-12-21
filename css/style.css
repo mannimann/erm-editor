@@ -4004,11 +4004,8 @@ body.sql-zieht {
 /* ===== Prüfungsmodus (js/pruefung.js) ===== */
 /* Was die Prüfung ausblendet (und sperrt), steht in js/pruefung.js (GESPERRT) */
 
-/* Überführen: ER-Modell als Bild statt als Daten (js/pruefung.js ermBildZeigen) */
-#pruefung-erm-bild {
-  position: absolute;
-  inset: 0 0 var(--aufgabe-hoehe, 0);
-  z-index: 20;
+/* ER-Modell als Bild (js/pruefung.js ermBildElement): Überführen in der Prüfung, Musterlösung in der Korrektur */
+.erm-bild {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4017,20 +4014,53 @@ body.sql-zieht {
   background: #fff;
 }
 
-#pruefung-erm-bild img {
+.erm-bild img {
   max-width: 100%;
   max-height: 100%;
   cursor: zoom-in;
 }
 
-#pruefung-erm-bild.gross {
+.erm-bild.gross {
   display: block;
 }
 
-#pruefung-erm-bild.gross img {
+.erm-bild.gross img {
   max-width: none;
   max-height: none;
   cursor: zoom-out;
+}
+
+#pruefung-erm-bild {
+  position: absolute;
+  inset: 0 0 var(--aufgabe-hoehe, 0);
+  z-index: 20;
+}
+
+/* Korrektur: rechte Hälfte neben der Abgabe, endet über der Leiste */
+#korrektur-muster {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding-bottom: var(--korrektur-hoehe, 0);
+  border-left: 3px solid #8b5cf6;
+}
+
+#korrektur-muster[hidden] {
+  display: none;
+}
+
+#korrektur-muster h4 {
+  margin: 0;
+  padding: 6px 12px;
+  background: #ede9fe;
+  color: #4c1d95;
+  font-size: 0.85rem;
+}
+
+#korrektur-muster .erm-bild {
+  flex: 1;
+  min-height: 0;
 }
 
 #canvas-container:has(#pruefung-erm-bild) #viewport-controls {
@@ -4853,6 +4883,26 @@ body.korrektur-ziehen #korrektur-leiste {
   background: none;
   color: #94a3b8;
   cursor: pointer;
+}
+
+/* ✗-Zeile: welches Element der Abgabe ist gemeint? */
+.korrektur-zuordnen {
+  flex: none;
+  max-width: 50%;
+  padding: 1px 4px;
+  border: 1px solid #475569;
+  border-radius: 4px;
+  background: #1e293b;
+  color: #cbd5e1;
+  font: inherit;
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+
+.korrektur-muster-knopf[aria-pressed='true'] {
+  border-color: #8b5cf6;
+  background: #8b5cf6;
+  color: #fff;
 }
 
 /* Abschnitt „Eigene Punkte & Anmerkung“ */

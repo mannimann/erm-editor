@@ -226,15 +226,22 @@
   // Das Bild über der (leeren) Zeichenfläche; Klick wechselt zwischen eingepasst und Originalgröße.
   // Als <img> geladen, darum liefe in einem präparierten Bild auch kein Skript.
   function ermBildZeigen(svg) {
-    const box = document.createElement('div');
+    const box = ermBildElement(svg, 'ER-Modell der Aufgabe');
     box.id = 'pruefung-erm-bild';
+    document.getElementById('canvas-container').appendChild(box);
+  }
+
+  function ermBildElement(svg, alt) {
+    const box = document.createElement('div');
+    box.className = 'erm-bild';
     const img = document.createElement('img');
-    img.alt = 'ER-Modell der Aufgabe';
+    img.alt = alt;
     img.title = 'Klicken: Originalgröße / einpassen';
     img.src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+    img.addEventListener('load', () => URL.revokeObjectURL(img.src), { once: true });
     img.addEventListener('click', () => box.classList.toggle('gross'));
     box.appendChild(img);
-    document.getElementById('canvas-container').appendChild(box);
+    return box;
   }
 
   // Jede Änderung (ER-Modell, Relationen, Textmarker) hält den Stand frisch
@@ -346,27 +353,120 @@
     return { abgabe };
   }
 
+  // ---- Zuordnung: Die Lehrkraft sagt, welches Element der Abgabe gemeint ist, wenn es anders heißt als in der
+  // Lösung („Kundde“). Verglichen wird dann mit dem Namen der Lösung – so zählen auch seine Attribute, Schlüssel und
+  // Beziehungen. zuordnung: { Zeile der Korrekturliste: { el, name } }; el: Element der Abgabe (Id im ER-Modell, bei
+  // Relationen ihre Stelle: „2“, Attribut „2.0“), name: Name in der Lösung ----
+  const zeilenKey = (z) => `${z.art}|${z.text}`;
+
+  // Elemente der geladenen Abgabe: [{ el, id, name }]
+  function elemente(sz) {
+    if (sz.aufgabe === 'erm') return window.AppState.state.nodes.map((n) => ({ el: n.id, id: n.id, name: n.name }));
+    return window.RelModel.getStudentRelations().flatMap((r, i) => [
+      { el: `${i}`, id: r.id, name: r.name },
+      ...r.attrs.map((a, j) => ({ el: `${i}.${j}`, id: a.id, name: a.name })),
+    ]);
+  }
+
+  // fn mit den Namen der Lösung ausführen; danach heißt in der Abgabe alles wieder wie vorher
+  function mitZuordnung(sz, zuordnung, fn) {
+    const namen = new Map(Object.values(zuordnung).map((z) => [z.el, z.name]));
+    if (!namen.size) return fn();
+    const umbenannt = (x, el) => (namen.has(el) ? { ...x, name: namen.get(el) } : x);
+    if (sz.aufgabe === 'erm') {
+      const { state } = window.AppState;
+      const { nodes } = state;
+      state.nodes = nodes.map((n) => umbenannt(n, n.id));
+      try {
+        return fn();
+      } finally {
+        state.nodes = nodes;
+      }
+    }
+    const R = window.RelModel;
+    const rels = R.getStudentRelations();
+    R.setStudentRelations(
+      rels.map((r, i) => umbenannt({ ...r, attrs: r.attrs.map((a, j) => umbenannt(a, `${i}.${j}`)) }, `${i}`)),
+    );
+    try {
+      return fn();
+    } finally {
+      R.setStudentRelations(rels);
+    }
+  }
+
+  // Korrekturliste und dazu, was sich noch zuordnen lässt: offen: Map Zeile → { name, frei: [{ el, name }] }
+  function vergleichen(sz, zuordnung = {}) {
+    const alle = elemente(sz);
+    const offen = new Map();
+    const punkte = mitZuordnung(sz, zuordnung, () => punkteAusModell(sz, offen));
+    offen.forEach((o) => (o.frei = o.frei.map((id) => alle.find((e) => e.id === id)).filter(Boolean)));
+    punkte.gruppen.flat().forEach((z) => {
+      const zu = alle.find((e) => e.el === zuordnung[zeilenKey(z)]?.el);
+      if (!zu) return;
+      z.zu = String(zu.name).trim();
+      if (z.ok) delete z.fehlt; // auf ✗ gesetzt heißt nur: Schreibfehler zählt
+    });
+    return { punkte, offen };
+  }
+
+  const punkteBerechnen = (sz, zuordnung) => vergleichen(sz, zuordnung).punkte;
+
+  // Zeile der Korrekturliste einem Element der Abgabe zuordnen (ziel: { el, name }, null: aufheben) und neu
+  // vergleichen. Was die Lehrkraft von Hand geändert hat, bleibt.
+  function zuordnen(sz, a, key, ziel) {
+    const vorher = punkteBerechnen(sz, a.zuordnung).gruppen.flat();
+    if (ziel) a.zuordnung[key] = { el: ziel.el, name: ziel.name };
+    else delete a.zuordnung[key];
+    const { punkte, offen } = vergleichen(sz, a.zuordnung);
+    const alt = a.punkte;
+    const altZeilen = alt.gruppen.flat();
+    punkte.gruppen.flat().forEach((z, i) => {
+      if (altZeilen[i] && altZeilen[i].ok !== vorher[i].ok) z.ok = altZeilen[i].ok;
+    });
+    punkte.zusaetzlich.forEach((z) => (z.an = alt.zusaetzlich.some((x) => x.an && x.text === z.text)));
+    a.punkte = { ...punkte, eigene: alt.eigene, kommentar: alt.kommentar };
+    a.offen = offen;
+  }
+
   // Korrekturliste aus dem geladenen Modell (ER-Modell bzw. Relationen der Abgabe) und der Musterlösung.
-  // Gruppen aus Zeilen { art, text, fehlt, ok }; fehlt steht nur bei ✗ im Feedback.
-  function punkteBerechnen(sz) {
+  // Gruppen aus Zeilen { art, text, fehlt, ok }; fehlt steht nur bei ✗ im Feedback. offen: siehe vergleichen
+  function punkteAusModell(sz, offen) {
     const L = window.Lernpfad;
-    const zeilen = (art, items, fehlt, beschriften = (i) => i.label.replace('.', ': ')) =>
-      items.map((i) => ({ art, text: beschriften(i), fehlt, ok: i.ok }));
+    const zeilen = (art, items, fehlt, beschriften = (i) => i.label.replace('.', ': '), frei = (i) => i.frei) =>
+      items.map((i) => {
+        const z = { art, text: beschriften(i), fehlt, ok: i.ok };
+        const ids = !i.ok && frei(i)?.map((x) => x.id);
+        if (ids?.length) offen.set(zeilenKey(z), { name: i.name ?? i.label, frei: ids });
+        return z;
+      });
     const gruppen = [];
     let zusaetzlich;
     if (sz.aufgabe === 'erm') {
       const spec = L.masterAusErm(sz.erm, sz.kardinalitaeten);
       const st = L.getExpertChecklistStatus(spec);
       const anzeige = (k) => (k === 'n:n' ? 'n:m' : k);
-      gruppen.push(zeilen('Entitätsklassen', st.entities.items, 'fehlt', (i) => i.label));
+      const fremd = L.zusaetzlicheErmElemente(spec);
+      const frei = (type, besitzer) =>
+        fremd.filter((f) => f.node.type === type && f.besitzer === besitzer).map((f) => f.node);
+      gruppen.push(
+        zeilen(
+          'Entitätsklassen',
+          st.entities.items,
+          'fehlt',
+          (i) => i.label,
+          () => frei('entity'),
+        ),
+      );
       gruppen.push(
         st.relationships.items.flatMap(({ rel, verbunden, karteOk, gezeichnet }) => [
-          {
-            art: 'Beziehungen',
-            text: `„${rel.name}“ zwischen ${rel.from} und ${rel.to}`,
-            fehlt: 'fehlt oder verbindet andere Entitätsklassen',
-            ok: verbunden,
-          },
+          ...zeilen(
+            'Beziehungen',
+            [{ ok: verbunden, name: rel.name }],
+            'fehlt oder verbindet andere Entitätsklassen',
+            () => `„${rel.name}“ zwischen ${rel.from} und ${rel.to}`,
+            () => frei('relationship'),
+          ),
           ...(rel.cardinality
             ? [
                 {
@@ -379,9 +479,11 @@
             : []),
         ]),
       );
-      gruppen.push(zeilen('Attribute', st.attributes.items, 'fehlt'));
+      gruppen.push(
+        zeilen('Attribute', st.attributes.items, 'fehlt', undefined, (i) => i.besitzer && frei('attribute', i.besitzer)),
+      );
       gruppen.push(zeilen('Primärschlüssel', st.primaryKeys.items, 'nicht als Primärschlüssel markiert'));
-      zusaetzlich = L.zusaetzlicheErmElemente(spec);
+      zusaetzlich = fremd.map((f) => f.text);
     } else {
       const st = L.getRelmodelChecklistStatus() || {
         relations: { items: [] },
@@ -414,13 +516,15 @@
       .join(' · ');
   }
 
-  const zeileText = (z) => `${z.ok ? '✓' : '✗'} ${z.text}${!z.ok && z.fehlt ? ` – ${z.fehlt}` : ''}`;
+  const zeileText = (z) =>
+    `${z.ok ? '✓' : '✗'} ${z.text}${z.zu ? ` (geschrieben: „${z.zu}“)` : ''}${!z.ok && z.fehlt ? ` – ${z.fehlt}` : ''}`;
 
-  // Alles ✓ und nichts Zusätzliches im Modell
+  // Alles ✓, auch die Namen, und nichts Zusätzliches im Modell
   const allesRichtig = (punkte) =>
-    !punkte.zusaetzlich.length && [...punkte.gruppen.flat(), ...punkte.eigene].every((z) => z.ok);
+    !punkte.zusaetzlich.length && [...punkte.gruppen.flat(), ...punkte.eigene].every((z) => z.ok && !z.zu);
 
-  // nurFehler: je Gruppe nur der Stand („Entitätsklassen (3/3)“) und die ✗-Zeilen; eigene Punkte bleiben alle.
+  // nurFehler: je Gruppe nur der Stand („Entitätsklassen (3/3)“), die ✗-Zeilen und zugeordnete (anders geschriebene)
+  // Elemente; eigene Punkte bleiben alle.
   // Ist alles richtig, nur „Alles richtig“ (und die Anmerkung)
   function feedbackText(punkte, nurFehler = false) {
     const teile = [];
@@ -430,7 +534,7 @@
       return teile.join('\n\n');
     }
     punkte.gruppen.forEach((g) =>
-      teile.push([gruppenTitel(g), ...g.filter((z) => !nurFehler || !z.ok).map(zeileText)].join('\n')),
+      teile.push([gruppenTitel(g), ...g.filter((z) => !nurFehler || !z.ok || z.zu).map(zeileText)].join('\n')),
     );
     const zusaetzlich = punkte.zusaetzlich.filter((z) => z.an);
     if (zusaetzlich.length) teile.push(['Zusätzlich im Modell', ...zusaetzlich.map((z) => `• ${z.text}`)].join('\n'));
@@ -452,6 +556,7 @@
         text: kurz(z?.text),
         ...(z?.fehlt && { fehlt: kurz(z.fehlt) }),
         ok: !!z?.ok,
+        ...(z?.zu && { zu: kurz(z.zu) }),
       }));
     const gruppen = p.gruppen.map(zeilen).filter((g) => g.length && g.every((z) => z.art));
     if (!gruppen.length) return null; // sonst gälte die Abgabe als „Alles richtig“
@@ -462,6 +567,14 @@
       kommentar: String(p.kommentar ?? ''),
     };
   }
+
+  // Zuordnung aus dem Speicher oder einer Datei (fehlt in Ständen von früher)
+  const pruefeZuordnung = (z) =>
+    Object.fromEntries(
+      Object.entries(z && typeof z === 'object' ? z : {})
+        .filter(([, ziel]) => ziel?.el && ziel.name)
+        .map(([key, ziel]) => [key.slice(0, 500), { el: text(ziel.el, 24), name: text(ziel.name, 200) }]),
+    );
 
   function gespeicherteKorrektur() {
     try {
@@ -488,7 +601,16 @@
         if (!abgabe) return null;
         const punkte = pruefePunkte(a.punkte);
         const { szId, kopiert, fertig } = a;
-        return { datei: text(a.datei, 200), daten: a.daten, abgabe, punkte, szId, kopiert: !!kopiert, fertig: !!fertig };
+        return {
+          datei: text(a.datei, 200),
+          daten: a.daten,
+          abgabe,
+          punkte,
+          zuordnung: pruefeZuordnung(a.zuordnung),
+          szId,
+          kopiert: !!kopiert,
+          fertig: !!fertig,
+        };
       })
       .filter(Boolean);
     const letzte = Number.isInteger(gespeichert.index) ? gespeichert.index : 0;
@@ -509,10 +631,11 @@
       loesungen: loesungen.map((l) => l.daten),
       index,
       sortierung,
-      abgaben: abgaben.map(({ datei, daten, punkte, szId, kopiert, fertig }) => ({
+      abgaben: abgaben.map(({ datei, daten, punkte, zuordnung, szId, kopiert, fertig }) => ({
         datei,
         daten,
         punkte,
+        zuordnung,
         szId,
         kopiert,
         fertig,
@@ -681,6 +804,7 @@
     kopienLoeschen(); // gespeichert bleibt die Korrektur selbst (KORREKTUR_KEY)
     document.getElementById('app-title').innerHTML = korrektur.titelVorher;
     korrektur = null;
+    musterZeigen();
     hoeheZuruecksetzen();
     document.body.classList.remove('korrektur');
     window.App.ansichtMerken({ leiste: null });
@@ -726,7 +850,7 @@
         if (fehler) korrektur.meldungen.push(`„${name}“: ${fehler}`);
         else if (doppelt >= 0 || neu.some((a) => JSON.stringify(a.daten) === roh))
           korrektur.meldungen.push(`„${name}“ ist schon in der Liste.`);
-        else neu.push({ datei: name, daten, abgabe, punkte: null, kopiert: false, fertig: false });
+        else neu.push({ datei: name, daten, abgabe, punkte: null, zuordnung: {}, kopiert: false, fertig: false });
       } else {
         korrektur.meldungen.push(`„${name}“ ist weder Lösungsdatei noch Abgabe noch Korrekturpaket des ERM-Editors.`);
       }
@@ -801,10 +925,11 @@
     }
     window.AppState.state.diagramLocked = true; // nur ansehen
     // Neu berechnet nur ohne Liste oder mit einer anderen Szenario-Datei; sonst bleibt, was die Lehrkraft abgehakt hat
-    if (!a.punkte || a.szId !== sz.id) {
-      a.punkte = punkteBerechnen(sz);
-      a.szId = sz.id;
-    }
+    if (a.szId !== sz.id) a.zuordnung = {}; // ihre Zeilen gibt es in der anderen Lösung vielleicht nicht
+    const { punkte, offen } = vergleichen(sz, a.zuordnung);
+    if (!a.punkte || a.szId !== sz.id) a.punkte = punkte;
+    a.szId = sz.id;
+    a.offen = offen; // nicht gespeichert
     korrekturSpeichern();
     document.getElementById('app-title').textContent = `Korrektur: ${sz.titel}`;
     if (korrektur.reiter < 3) korrektur.reiter = 3;
@@ -829,6 +954,39 @@
   function zeichnen() {
     zeichnenInhalt();
     hoeheAnpassen();
+    musterZeigen();
+  }
+
+  // Musterlösung als Bild neben der Abgabe (nur ER-Modell zeichnen; beim Überführen steht das ER-Modell ohnehin da).
+  // Bleibt beim Wechsel der Abgabe offen (korrektur.muster).
+  function musterZeigen() {
+    const sz = korrektur?.muster ? loesung(korrektur.abgaben[korrektur.index])?.sz : null;
+    const erm = sz?.aufgabe === 'erm' ? sz.erm : null;
+    const box = document.getElementById('korrektur-muster');
+    if (!box || box.erm === erm) return;
+    if (!box.erm !== !erm) {
+      // Die Zeichenfläche wird schmaler oder breiter: einpassen, sobald js/diagram.js die neue Größe kennt
+      requestAnimationFrame(() => requestAnimationFrame(() => window.Diagram.centerView(true)));
+    }
+    box.erm = erm;
+    box.hidden = !erm;
+    if (erm) box.replaceChildren(el('h4', '', 'Musterlösung'), ermBildElement(ermBildSvg(ermBildAus(erm)), 'Musterlösung'));
+    else box.replaceChildren();
+  }
+
+  // Bild eines ER-Modells, das nicht auf der Zeichenfläche liegt: kurz zeichnen, ablesen, zurück – der Browser
+  // zeigt den Zwischenstand nicht
+  function ermBildAus(erm) {
+    const { state } = window.AppState;
+    const { nodes, edges } = state;
+    try {
+      Object.assign(state, JSON.parse(JSON.stringify({ nodes: erm.nodes, edges: erm.edges })));
+      window.Diagram.renderAll();
+      return ermBildAusEditor();
+    } finally {
+      Object.assign(state, { nodes, edges });
+      window.Diagram.renderAll();
+    }
   }
 
   // Die Leiste wächst mit dem höchsten bisher gezeigten Reiter und schrumpft nicht. Von Hand gezogen (js/app.js setzt
@@ -1048,7 +1206,7 @@
       );
     if (reiter === 3) {
       seite.classList.add('korrektur-seite');
-      korrekturListe(seite, aktuell.punkte);
+      korrekturListe(seite, aktuell, sz);
     } else if (reiter === 4) {
       // Aufgabentext mit den Markierungen des Schülers (nur ansehen, nicht bewertet); Überführen ohne Markieren
       const text = el('div', 'aufgabe-task korrektur-text');
@@ -1082,6 +1240,15 @@
     vorKnopf.disabled = vor === undefined;
     vorKnopf.title = 'Nächste Abgabe';
     fuss.append(zurueckKnopf, vorKnopf, wo);
+    if (sz.aufgabe === 'erm') {
+      const muster = knopf('🔍 Musterlösung', 'rel-btn korrektur-muster-knopf', () => {
+        korrektur.muster = !korrektur.muster;
+        zeichnen();
+      });
+      muster.title = 'Musterlösung neben der Abgabe zeigen';
+      muster.setAttribute('aria-pressed', String(!!korrektur.muster));
+      fuss.appendChild(muster);
+    }
     // Nur für die Lehrkraft: Abgabe abgeschlossen (Liste zeigt ✅)
     const fertig = el('label', 'korrektur-fertig');
     const haken = el('input');
@@ -1103,12 +1270,13 @@
   }
 
   // Korrekturliste in Spalten, darunter eigene Punkte und Anmerkung
-  function korrekturListe(box, punkte) {
+  function korrekturListe(box, aktuell, sz) {
+    const { punkte, zuordnung, offen } = aktuell;
     const neuZeichnen = () => {
       korrekturSpeichern();
       zeichnen();
     };
-    const zeile = (z, wechseln, entfernen) => {
+    const zeile = (z, wechseln, entfernen, entfernenTitel = 'Punkt entfernen') => {
       const b = knopf(zeileText(z), `korrektur-zeile${z.ok ? ' ok' : ''}`, () => {
         wechseln();
         neuZeichnen();
@@ -1119,8 +1287,29 @@
         entfernen();
         neuZeichnen();
       });
-      weg.title = 'Punkt entfernen';
+      weg.title = entfernenTitel;
+      weg.setAttribute('aria-label', entfernenTitel);
       reihe.append(b, weg);
+      return reihe;
+    };
+    // Zeile der Korrekturliste; bei ✗ dahinter die Auswahl, welches Element der Abgabe gemeint ist
+    const listenZeile = (z) => {
+      const key = zeilenKey(z);
+      const wechseln = () => (z.ok = !z.ok);
+      if (zuordnung[key]) return zeile(z, wechseln, () => zuordnen(sz, aktuell, key, null), 'Zuordnung aufheben');
+      const o = !z.ok && offen.get(key);
+      if (!o) return zeile(z, wechseln);
+      const wahl = el('select', 'korrektur-zuordnen');
+      wahl.setAttribute('aria-label', `${z.text}: anders geschrieben als`);
+      wahl.title = 'Anders geschrieben? Das gemeinte Element der Abgabe wählen';
+      wahl.append(new Option('anders geschrieben?', ''), ...o.frei.map((f) => new Option(`„${f.name.trim()}“`, f.el)));
+      wahl.addEventListener('change', () => {
+        if (!wahl.value) return;
+        zuordnen(sz, aktuell, key, { el: wahl.value, name: o.name });
+        neuZeichnen();
+      });
+      const reihe = el('div', 'korrektur-reihe');
+      reihe.append(zeile(z, wechseln), wahl);
       return reihe;
     };
     // Zusätzlich im Modell: neutral, der Haken dahinter heißt „ins Feedback“ (nicht ✓ richtig)
@@ -1195,8 +1384,12 @@
       ...punkte.gruppen.map((g) => ({
         key: g[0].art,
         titel: gruppenTitel(g).replace(' · ', '\n'),
-        hinweis: 'Klick auf eine Zeile wechselt zwischen ✓ und ✗.',
-        seite: zeilenSeite(() => g.map((z) => zeile(z, () => (z.ok = !z.ok)))),
+        hinweis: `Klick auf eine Zeile wechselt zwischen ✓ und ✗.${
+          g.some((z) => !z.ok && !zuordnung[zeilenKey(z)] && offen.has(zeilenKey(z)))
+            ? ' Schreibfehler oder anderer Name: rechts das gemeinte Element wählen, dann wird neu verglichen.'
+            : ''
+        }`,
+        seite: zeilenSeite(() => g.map(listenZeile)),
       })),
       ...(punkte.zusaetzlich.length
         ? [
@@ -1345,6 +1538,11 @@
   document.addEventListener('DOMContentLoaded', () => {
     const input = document.getElementById('korrektur-datei');
     if (!input) return;
+    // Die Musterlösung endet über der Leiste (js/app.js ändert deren Höhe beim Ziehen)
+    const leiste = document.getElementById('korrektur-leiste');
+    new ResizeObserver(() =>
+      document.documentElement.style.setProperty('--korrektur-hoehe', `${leiste.offsetHeight}px`),
+    ).observe(leiste);
     input.addEventListener('change', async (e) => {
       const dateien = await dateienAus(e.target.files);
       e.target.value = '';
@@ -1382,6 +1580,8 @@
     pruefeAbgabe,
     pruefeKorrektur,
     korrekturDaten,
+    vergleichen,
+    zuordnen,
     loesungZu,
     punkteBerechnen,
     feedbackText,

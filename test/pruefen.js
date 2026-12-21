@@ -1160,8 +1160,8 @@ pruefe('Korrektur als Datei: Stand kommt vollständig zurück, Fremdes wird gepr
     index: 1,
     sortierung: 'name',
     abgaben: [
-      { datei: 'a.json', daten: abgabe, punkte, szId: sz.id, kopiert: true, fertig: true },
-      { datei: 'b.json', daten: { ...abgabe, name: '9c-Zwei' }, punkte: null, szId: sz.id, kopiert: false, fertig: false },
+      { datei: 'a.json', daten: abgabe, punkte, zuordnung: { 'Entitätsklassen|Gast': { el: 'n1', name: 'Gast' } }, szId: sz.id, kopiert: true, fertig: true },
+      { datei: 'b.json', daten: { ...abgabe, name: '9c-Zwei' }, punkte: null, zuordnung: {}, szId: sz.id, kopiert: false, fertig: false },
     ],
   };
   const { stand, unlesbar } = Pruefung.pruefeKorrektur(kopie(datei));
@@ -1227,6 +1227,69 @@ pruefe('Prüfung: Korrekturliste Relationenmodell – Musterlösung alles ✓, l
     const leer = Pruefung.punkteBerechnen(sz);
     assert(leer.gruppen.flat().every((z) => !z.ok), `${datei}: leer`);
     assert(leer.zusaetzlich.some((z) => /Rechnung/.test(z.text)), `${datei}: Rechnung zusätzlich`);
+  }
+});
+
+pruefe('Korrektur: anders geschriebene Elemente zuordnen – danach zählen auch Attribute, Schlüssel, Beziehungen', () => {
+  const zeilen = (a) => a.punkte.gruppen.flat();
+  const offene = (a) => zeilen(a).filter((z) => !z.ok).length;
+  const abgabeFuer = (sz) => ({ zuordnung: {}, ...Pruefung.vergleichen(sz) });
+  // alle ✗ nacheinander zuordnen; vertippt: „Gast“ heißt „Gastx“
+  const alleZuordnen = (sz, a) => {
+    for (;;) {
+      const z = zeilen(a).find((x) => !x.ok && a.offen.has(`${x.art}|${x.text}`));
+      if (!z) return;
+      const o = a.offen.get(`${z.art}|${z.text}`);
+      const f = o.frei.find((x) => x.name === `${o.name}x`);
+      assert(f, `${z.text}: ${o.frei.map((x) => x.name)}`);
+      Pruefung.zuordnen(sz, a, `${z.art}|${z.text}`, { el: f.el, name: o.name });
+    }
+  };
+
+  const erm = Szenario.pruefeSzenario(alsPruefung('uebung-1-hotel.json')).sz;
+  const state = ermLaden('uebung-1-hotel.json');
+  const klasse = state.nodes.find((n) => n.type === 'entity');
+  const richtig = klasse.name;
+  klasse.name += 'x';
+  context.AppState = { state };
+  let a = abgabeFuer(erm);
+  assert(offene(a) > 3, 'ohne Zuordnung fehlen auch Attribute und Beziehungen');
+  // von Hand geändert (irgendeine ✓-Zeile auf ✗), eigener Punkt und Anmerkung bleiben
+  const hand = zeilen(a).findIndex((z) => z.ok);
+  zeilen(a)[hand].ok = false;
+  Object.assign(a.punkte, { eigene: [{ text: 'ordentlich', ok: true }], kommentar: 'Gut' });
+  const key = `Entitätsklassen|${richtig}`;
+  Pruefung.zuordnen(erm, a, key, { el: klasse.id, name: richtig });
+  assert.strictEqual(offene(a), 1, 'nur die von Hand geänderte Zeile');
+  assert(!zeilen(a)[hand].ok && a.punkte.eigene.length === 1 && a.punkte.kommentar === 'Gut', 'Handarbeit bleibt');
+  assert.strictEqual(a.punkte.zusaetzlich.length, 0, 'nicht mehr zusätzlich');
+  assert.strictEqual(klasse.name, `${richtig}x`, 'Abgabe unverändert');
+  zeilen(a)[hand].ok = true;
+  a.punkte.eigene = [];
+  for (const nurFehler of [false, true])
+    assert(Pruefung.feedbackText(a.punkte, nurFehler).includes(`✓ ${richtig} (geschrieben: „${richtig}x“)`), 'im Feedback');
+  Pruefung.zuordnen(erm, a, key, null);
+  assert(offene(a) > 3 && a.punkte.zusaetzlich.length > 0, 'aufgehoben');
+
+  // alles vertippt, auch Relationen mit Fremdschlüsseln und Selbstbeziehung
+  state.nodes.forEach((n) => n !== klasse && (n.name += 'x'));
+  a = abgabeFuer(erm);
+  alleZuordnen(erm, a);
+  assert.strictEqual(offene(a), 0, zeilen(a).filter((z) => !z.ok).map((z) => z.text).join());
+  for (const datei of ['uebung-1-hotel.json', 'experten-5-katastrophenschutz.json']) {
+    const rm = Szenario.pruefeSzenario(alsPruefung(datei, 'rm')).sz;
+    const rels = loesung(datei).map((r) => ({
+      ...r,
+      name: `${r.name}x`,
+      attrs: r.attrs.map((at) => ({ ...at, name: `${at.name}${at.isFk ? '' : 'x'}` })),
+    }));
+    RelModel.setStudentRelations(kopie(rels));
+    const namen = () => JSON.stringify(RelModel.getStudentRelations().map((r) => [r.name, r.attrs.map((x) => x.name)]));
+    const vorher = namen();
+    const b = abgabeFuer(rm);
+    alleZuordnen(rm, b);
+    assert.strictEqual(offene(b), 0, `${datei}: ${zeilen(b).filter((z) => !z.ok).map((z) => z.text)}`);
+    assert.strictEqual(namen(), vorher, 'Relationen der Abgabe unverändert');
   }
 });
 
