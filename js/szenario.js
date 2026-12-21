@@ -210,8 +210,8 @@
   // Szenario übernehmen (Datei, Link, „Selbst ausprobieren“) und als Aufgabe starten
   // dateiname: aus einer Datei (Lehrkraft), sonst aus einem Link (Schüler)
   async function importieren(daten, dateiname = null) {
-    // Abgabe einer Prüfung („Szenario öffnen“ mit der falschen Datei): gehört in die Korrektur
-    if (daten?.format === window.Pruefung.ABGABE_FORMAT)
+    // Abgabe einer Prüfung oder gespeicherte Korrektur („Szenario öffnen“ mit der falschen Datei): gehört in die Korrektur
+    if (window.Pruefung.fuerKorrektur(daten))
       return window.Pruefung.korrekturOeffnen([{ name: dateiname || 'Abgabe', daten }]);
     const { sz, fehler } = pruefeSzenario(daten);
     if (fehler) {

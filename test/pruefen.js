@@ -6,7 +6,7 @@
       SQL-Regeln
    4. SQL aus allen Musterlösungen der Relationenmodell-Aufgaben läuft in SQLite, die Verweise stimmen
    5. Eigene Szenarien: Musterlösung aus dem ER-Modell, Prüfen von außen, Link hin und zurück
-   6. Prüfungsmodus: Link ohne Lösung, Abgabe von außen, Korrekturliste, Ablauf nach 2 Stunden
+   6. Prüfungsmodus: Link ohne Lösung, Abgabe von außen, Korrekturliste, Korrektur als Datei, Ablauf nach 2 Stunden
    7. Auto-Layout: keine Überlappung in allen ER-Modellen und bei langen Namen, 3 Entitätsklassen auch nebeneinander
    8. Browser-Speicher gesperrt oder voll */
 'use strict';
@@ -1133,6 +1133,53 @@ pruefe('Korrektur: Abgabe findet ihre Lösungsdatei (Kennung, sonst einziger gle
   assert.strictEqual(zu(geaendert, [hotel, kh]).gleich, false);
   assert.strictEqual(zu(geaendert, [hotel, kh, { sz: { ...kh.sz } }]), null, 'Titel nicht eindeutig');
   assert.strictEqual(zu({ ...geaendert, titel: 'Fremd' }, [hotel, kh]), null, 'keine passende');
+});
+
+pruefe('Korrektur als Datei: Stand kommt vollständig zurück, Fremdes wird geprüft', () => {
+  const loesung = alsPruefung('uebung-1-hotel.json');
+  const sz = Szenario.pruefeSzenario(loesung).sz;
+  const abgabe = {
+    format: Pruefung.ABGABE_FORMAT,
+    version: 1,
+    pruefungsId: Szenario.pruefungsId(sz),
+    titel: sz.titel,
+    name: '9c-Muster',
+    aufgabe: 'erm',
+    erm: ermLaden('uebung-1-hotel.json'),
+  };
+  const punkte = {
+    gruppen: [[{ art: 'Entitätsklassen', text: 'Gast', fehlt: 'fehlt', ok: false }]],
+    zusaetzlich: [{ text: 'Rechnung', an: true }],
+    eigene: [{ text: 'Länge < 3', ok: true }],
+    kommentar: 'Gut\n',
+  };
+  const datei = {
+    format: Pruefung.KORREKTUR_FORMAT,
+    version: 1,
+    loesungen: [loesung],
+    index: 1,
+    sortierung: 'name',
+    abgaben: [
+      { datei: 'a.json', daten: abgabe, punkte, szId: sz.id, kopiert: true, fertig: true },
+      { datei: 'b.json', daten: { ...abgabe, name: '9c-Zwei' }, punkte: null, szId: sz.id, kopiert: false, fertig: false },
+    ],
+  };
+  const { stand, unlesbar } = Pruefung.pruefeKorrektur(kopie(datei));
+  assert.strictEqual(unlesbar, 0);
+  assert.strictEqual(stand.letzte, 1, 'weiter bei der zuletzt offenen Abgabe');
+  const zurueck = { ...Pruefung.korrekturDaten(stand), index: stand.letzte };
+  const { format, version, ...inhalt } = datei;
+  assert.deepStrictEqual(kopie(zurueck), kopie(inhalt));
+  // beschädigt: nicht lesbare Abgabe wird gemeldet, kaputte Korrekturliste wird neu berechnet
+  const kaputt = kopie(datei);
+  kaputt.abgaben[0].punkte = { gruppen: [[], [null], 'x'], eigene: 3 };
+  kaputt.abgaben[1].daten = null;
+  const k = Pruefung.pruefeKorrektur(kaputt);
+  assert.strictEqual(k.unlesbar, 1);
+  assert.strictEqual(k.stand.abgaben[0].punkte, null);
+  assert(Pruefung.pruefeKorrektur({ ...datei, version: 2 }).fehler, 'neuere Version');
+  assert(Pruefung.pruefeKorrektur({ ...datei, loesungen: [], abgaben: [] }).fehler, 'leer');
+  assert(Pruefung.pruefeKorrektur(abgabe).fehler, 'Abgabe ist keine Korrektur');
 });
 
 pruefe('Prüfung: Korrekturliste ERM – Musterlösung alles ✓, leer alles ✗, Kardinalität eigene Zeile', () => {

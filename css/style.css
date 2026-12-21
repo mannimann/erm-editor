@@ -4186,6 +4186,23 @@ body.korrektur-ziehen #korrektur-leiste {
   margin-left: auto;
 }
 
+/* „Korrekturpaket speichern“: so zurückhaltend und hoch wie „Löschen“ daneben */
+.lk-kopf-knoepfe .rel-btn {
+  padding: 4px 10px;
+  border-color: #475569;
+  border-radius: 6px;
+  background: transparent;
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.lk-kopf-knoepfe .rel-btn:hover:not(:disabled) {
+  border-color: #94a3b8;
+  background: rgba(148, 163, 184, 0.15);
+}
+
 .lk-gespeichert {
   font-size: 0.72rem;
   color: #94a3b8;
@@ -4922,6 +4939,17 @@ body.korrektur-ziehen #korrektur-leiste {
   .lk-kopf .lk-reiter {
     order: 2;
     flex: 1 1 100%;
+  }
+}
+
+@container lk (max-width: 460px) {
+  .lk-kopf-knoepfe {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+
+  .lk-kopf-knoepfe .rel-btn {
+    white-space: normal;
   }
 }
 

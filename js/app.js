@@ -1293,8 +1293,8 @@ function importJSON(file) {
         window.Szenario.importieren(data, file.name);
         return;
       }
-      // Abgabe einer Prüfung: gehört in die Korrektur
-      if (data?.format === window.Pruefung?.ABGABE_FORMAT) {
+      // Abgabe einer Prüfung oder gespeicherte Korrektur: gehört in die Korrektur
+      if (window.Pruefung?.fuerKorrektur(data)) {
         window.Pruefung.korrekturOeffnen([{ name: file.name, daten: data }]);
         return;
       }

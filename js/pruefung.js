@@ -8,6 +8,8 @@
 
 (function () {
   const ABGABE_FORMAT = 'erm-editor-abgabe';
+  // Ganze Korrektur als Datei (Lösungsdateien, Abgaben, Korrekturlisten): auf einem anderen Rechner weitermachen
+  const KORREKTUR_FORMAT = 'erm-editor-korrektur';
   // Arbeitsstand einer Prüfung: alle Schlüssel mit „pruefung-<id>“ (Stand der Aufgabe, Lernpfad, dieser hier)
   const META_PREFIX = 'erm-editor-pruefung-';
   // Geteilte Schul-PCs: Ein Stand ohne Änderung seit 2 Stunden gehört nicht mehr zu einer laufenden Prüfung
@@ -440,14 +442,37 @@
   // ---- Korrektur-Ansicht: Leiste unten (#korrektur-leiste) mit Reitern Lösungsdatei, Abgaben, Korrigieren, Aufgabentext ----
   // Dateien werden am Inhalt erkannt (Szenario oder Abgabe), egal über welchen Knopf oder per Ziehen.
 
-  // Gespeicherte Korrektur laden; Dateien von außen werden dabei wie beim Öffnen geprüft
-  function korrekturLaden() {
-    let gespeichert = {};
+  // Korrekturliste aus dem Speicher oder einer Datei: nur bekannte Felder. Ungültig: null, dann neu berechnet
+  function pruefePunkte(p) {
+    if (!Array.isArray(p?.gruppen)) return null;
+    const kurz = (v) => String(v ?? '').slice(0, 500);
+    const zeilen = (l) =>
+      (Array.isArray(l) ? l : []).map((z) => ({
+        ...(z?.art && { art: kurz(z.art) }),
+        text: kurz(z?.text),
+        ...(z?.fehlt && { fehlt: kurz(z.fehlt) }),
+        ok: !!z?.ok,
+      }));
+    const gruppen = p.gruppen.map(zeilen).filter((g) => g.length && g.every((z) => z.art));
+    if (!gruppen.length) return null; // sonst gälte die Abgabe als „Alles richtig“
+    return {
+      gruppen,
+      zusaetzlich: (Array.isArray(p.zusaetzlich) ? p.zusaetzlich : []).map((z) => ({ text: kurz(z?.text), an: !!z?.an })),
+      eigene: zeilen(p.eigene),
+      kommentar: String(p.kommentar ?? ''),
+    };
+  }
+
+  function gespeicherteKorrektur() {
     try {
-      gespeichert = JSON.parse(localStorage.getItem(KORREKTUR_KEY)) || {};
+      return JSON.parse(localStorage.getItem(KORREKTUR_KEY)) || {};
     } catch (_e) {
-      // nichts gespeichert
+      return {}; // nichts gespeichert
     }
+  }
+
+  // Korrektur aus dem Browser oder einer Datei; Dateien von außen werden dabei wie beim Öffnen geprüft
+  function korrekturLaden(gespeichert = gespeicherteKorrektur()) {
     // Früher eine Lösungsdatei (szenario), jetzt beliebig viele (loesungen)
     const roh = Array.isArray(gespeichert.loesungen)
       ? gespeichert.loesungen
@@ -461,7 +486,7 @@
       .map((a) => {
         const { abgabe } = pruefeAbgabe(a?.daten);
         if (!abgabe) return null;
-        const punkte = Array.isArray(a.punkte?.gruppen) ? a.punkte : null;
+        const punkte = pruefePunkte(a.punkte);
         const { szId, kopiert, fertig } = a;
         return { datei: text(a.datei, 200), daten: a.daten, abgabe, punkte, szId, kopiert: !!kopiert, fertig: !!fertig };
       })
@@ -478,25 +503,86 @@
     };
   }
 
+  // Stand der Korrektur, wie ihn korrekturLaden liest (Browser und Datei)
+  function korrekturDaten({ loesungen, abgaben, index, sortierung }) {
+    return {
+      loesungen: loesungen.map((l) => l.daten),
+      index,
+      sortierung,
+      abgaben: abgaben.map(({ datei, daten, punkte, szId, kopiert, fertig }) => ({
+        datei,
+        daten,
+        punkte,
+        szId,
+        kopiert,
+        fertig,
+      })),
+    };
+  }
+
   function korrekturSpeichern() {
-    if (!korrektur) return;
-    const { loesungen, abgaben, index, sortierung } = korrektur;
-    localStorage.setItem(
-      KORREKTUR_KEY,
-      JSON.stringify({
-        loesungen: loesungen.map((l) => l.daten),
-        index,
-        sortierung,
-        abgaben: abgaben.map(({ datei, daten, punkte, szId, kopiert, fertig }) => ({
-          datei,
-          daten,
-          punkte,
-          szId,
-          kopiert,
-          fertig,
-        })),
-      }),
+    if (korrektur) localStorage.setItem(KORREKTUR_KEY, JSON.stringify(korrekturDaten(korrektur)));
+  }
+
+  // ---- Korrektur als Datei: auf einem anderen Rechner weitermachen ----
+  function korrekturAlsDatei() {
+    const jetzt = new Date();
+    const z = (n) => String(n).padStart(2, '0');
+    const zeit = `${jetzt.getFullYear()}-${z(jetzt.getMonth() + 1)}-${z(jetzt.getDate())}_${z(jetzt.getHours())}-${z(jetzt.getMinutes())}`;
+    // Titel vorn wie bei Lösungsdatei und Abgabe; mehrere Aufgaben: alle Titel, zu lang nur ihre Anzahl
+    const { loesungen } = korrektur;
+    const alle = loesungen.map((l) => l.sz.titel).join(' + ') || 'Abgaben';
+    const titel = alle.length > 80 ? `${loesungen.length} Aufgaben` : alle;
+    const dateiname = `${titel}.erm-korrekturpaket_${zeit}.json`.replace(/[\\/:*?"<>|]/g, '-');
+    herunterladen(
+      { format: KORREKTUR_FORMAT, version: 1, gespeichert: jetzt.toISOString(), ...korrekturDaten(korrektur) },
+      dateiname,
     );
+    window.App.showTopToast(`Korrekturpaket gespeichert: ${dateiname} (im Download-Ordner).`, 4000);
+  }
+
+  // Inhalt einer Korrektur-Datei: { stand, unlesbar } wie aus korrekturLaden, oder { fehler }
+  function pruefeKorrektur(d) {
+    if (d?.format !== KORREKTUR_FORMAT) return { fehler: 'Das ist kein Korrekturpaket des ERM-Editors.' };
+    if (d.version !== 1) return { fehler: 'Die Korrektur stammt aus einer neueren Version des ERM-Editors.' };
+    const stand = korrekturLaden(d);
+    const anzahl = (l) => (Array.isArray(l) ? l.length : 0);
+    if (!stand.loesungen.length && !stand.abgaben.length)
+      return { fehler: 'Die Datei enthält keine lesbaren Lösungsdateien und Abgaben.' };
+    return {
+      stand,
+      unlesbar: anzahl(d.loesungen) + anzahl(d.abgaben) - stand.loesungen.length - stand.abgaben.length,
+    };
+  }
+
+  // Korrektur-Datei ersetzt den Stand im Browser, nach Rückfrage, wenn es dort schon einen gibt.
+  // false: abgebrochen
+  async function korrekturAusDatei(name, daten) {
+    const { stand, unlesbar, fehler } = pruefeKorrektur(daten);
+    if (fehler) {
+      korrektur.meldungen.push(`„${name}“: ${fehler}`);
+      return true;
+    }
+    if (korrektur.loesungen.length || korrektur.abgaben.length) {
+      const umfang = ({ abgaben: a }) =>
+        `${a.length} ${a.length === 1 ? 'Abgabe' : 'Abgaben'}, ${a.filter((x) => x.fertig).length} fertig`;
+      const ja = await window.App.showAppModal({
+        title: 'Korrektur in diesem Browser ersetzen?',
+        message: `In diesem Browser: ${umfang(korrektur)}.\nIn der Datei: ${umfang(stand)}${
+          daten.gespeichert ? `, gespeichert ${datum(text(daten.gespeichert, 40))}` : ''
+        }.\n\nDie Datei ersetzt die Korrektur in diesem Browser. Soll sie erhalten bleiben, brich ab und wähle vorher „Korrekturpaket speichern“.`,
+        mode: 'confirm',
+        confirmLabel: 'Ersetzen',
+      });
+      if (!ja || !korrektur) return false;
+    }
+    anzeigeLeeren();
+    Object.assign(korrektur, stand); // Titel und Höhe der Leiste bleiben
+    if (unlesbar)
+      korrektur.meldungen.push(
+        `„${name}“: ${unlesbar === 1 ? 'Eine Lösungsdatei oder Abgabe war' : `${unlesbar} Lösungsdateien oder Abgaben waren`} nicht lesbar und ${unlesbar === 1 ? 'fehlt' : 'fehlen'}.`,
+      );
+    return true;
   }
 
   // Kopien der gerade angezeigten Abgabe (Arbeitsstand des Korrektur-Lernpfads)
@@ -504,6 +590,15 @@
     schluessel()
       .filter((k) => /(:|lernpfad-)korrektur-/.test(k))
       .forEach((k) => localStorage.removeItem(k));
+
+  // Die gerade angezeigte Abgabe aus dem Diagramm nehmen
+  function anzeigeLeeren() {
+    const L = window.Lernpfad;
+    if (L.getLernpfad()?.korrektur && L.state.lernpfadAktiv) L.hidePanel();
+    kopienLoeschen();
+    korrektur.index = -1;
+    document.getElementById('app-title').innerHTML = korrektur.titelVorher;
+  }
 
   // Abgaben aus der Liste nehmen (eine oder eine ganze Gruppe); war eine davon offen, wird sie auch aus dem
   // Diagramm genommen
@@ -522,12 +617,7 @@
     const offen = korrektur.abgaben[korrektur.index];
     korrektur.abgaben = korrektur.abgaben.filter((a) => !weg.includes(a));
     korrektur.index = korrektur.abgaben.indexOf(offen);
-    if (offen && korrektur.index < 0) {
-      const L = window.Lernpfad;
-      if (L.getLernpfad()?.korrektur && L.state.lernpfadAktiv) L.hidePanel();
-      kopienLoeschen();
-      document.getElementById('app-title').innerHTML = korrektur.titelVorher;
-    }
+    if (offen && korrektur.index < 0) anzeigeLeeren();
     korrektur.meldungen = [];
     korrekturSpeichern();
     zeichnen();
@@ -543,13 +633,10 @@
       extraLabel: 'Abgaben und Lösungsdateien',
     });
     if (!was) return;
-    const L = window.Lernpfad;
-    if (L.getLernpfad()?.korrektur && L.state.lernpfadAktiv) L.hidePanel();
-    kopienLoeschen();
-    Object.assign(korrektur, { abgaben: [], index: -1, meldungen: [] });
+    anzeigeLeeren();
+    Object.assign(korrektur, { abgaben: [], meldungen: [] });
     if (was === 'extra') korrektur.loesungen = [];
     korrektur.reiter = korrektur.loesungen.length ? 2 : 1;
-    document.getElementById('app-title').innerHTML = korrektur.titelVorher;
     if (korrektur.loesungen.length) korrekturSpeichern();
     else localStorage.removeItem(KORREKTUR_KEY);
     zeichnen();
@@ -559,13 +646,7 @@
   function loesungEntfernen(l) {
     const offen = korrektur.abgaben[korrektur.index];
     korrektur.loesungen = korrektur.loesungen.filter((x) => x !== l);
-    if (offen && !passt(offen)) {
-      const L = window.Lernpfad;
-      if (L.getLernpfad()?.korrektur && L.state.lernpfadAktiv) L.hidePanel();
-      kopienLoeschen();
-      korrektur.index = -1;
-      document.getElementById('app-title').innerHTML = korrektur.titelVorher;
-    }
+    if (offen && !passt(offen)) anzeigeLeeren();
     korrektur.meldungen = [];
     if (korrektur.loesungen.length || korrektur.abgaben.length) korrekturSpeichern();
     else localStorage.removeItem(KORREKTUR_KEY);
@@ -606,13 +687,19 @@
     window.dispatchEvent(new Event('resize'));
   }
 
-  // [{ name, daten }]: Szenario-Dateien kommen zu den Lösungsdateien, Abgaben in die Liste
+  // [{ name, daten }]: Szenario-Dateien kommen zu den Lösungsdateien, Abgaben in die Liste; eine gespeicherte
+  // Korrektur ersetzt vorher den ganzen Stand
   async function dateienLesen(dateien) {
     korrektur.meldungen = [];
+    zeichnen(); // steht schon hinter der Rückfrage
+    const istKorrektur = (d) => d.daten?.format === KORREKTUR_FORMAT;
+    for (const { name, daten } of dateien.filter(istKorrektur))
+      if (!(await korrekturAusDatei(name, daten))) return; // abgebrochen: auch die übrigen Dateien nicht
     const neu = [];
     // Lösungsdateien zuerst: Abgaben werden nur mit mindestens einer angenommen
     const istSzenario = (d) => d.daten?.format === window.Szenario.FORMAT;
-    for (const { name, daten } of [...dateien.filter(istSzenario), ...dateien.filter((d) => !istSzenario(d))]) {
+    const uebrige = dateien.filter((d) => !istSzenario(d) && !istKorrektur(d));
+    for (const { name, daten } of [...dateien.filter(istSzenario), ...uebrige]) {
       if (daten?.format === window.Szenario.FORMAT) {
         const { sz, fehler } = window.Szenario.pruefeSzenario(daten);
         if (fehler) korrektur.meldungen.push(`„${name}“: ${fehler}`);
@@ -641,15 +728,15 @@
           korrektur.meldungen.push(`„${name}“ ist schon in der Liste.`);
         else neu.push({ datei: name, daten, abgabe, punkte: null, kopiert: false, fertig: false });
       } else {
-        korrektur.meldungen.push(`„${name}“ ist weder eine Lösungsdatei noch eine Abgabe des ERM-Editors.`);
+        korrektur.meldungen.push(`„${name}“ ist weder Lösungsdatei noch Abgabe noch Korrekturpaket des ERM-Editors.`);
       }
     }
     korrektur.abgaben.push(...neu);
     korrekturSpeichern();
-    // Mit Abgaben bleibt die Liste stehen, gewählt wird von Hand; nur eine Lösungsdatei: weiter wie zuletzt
+    // Mit Abgaben bleibt die Liste stehen, gewählt wird von Hand; nur Lösungsdateien oder eine gespeicherte
+    // Korrektur: weiter wie zuletzt
     const ziel = korrektur.index >= 0 ? korrektur.index : korrektur.letzte;
-    const nurLoesung = dateien.every(({ daten }) => daten?.format === window.Szenario.FORMAT);
-    if (nurLoesung && passt(korrektur.abgaben[ziel])) await zeigen(ziel);
+    if (!uebrige.length && passt(korrektur.abgaben[ziel])) await zeigen(ziel);
     else {
       korrektur.reiter = korrektur.loesungen.length ? 2 : 1;
       zeichnen();
@@ -805,10 +892,14 @@
     const loeschen = knopf('🗑 Löschen …', 'lk-gefahr', korrekturLoeschen);
     loeschen.title = 'Gespeicherte Abgaben (und auf Wunsch die Lösungsdateien) aus diesem Browser löschen';
     loeschen.disabled = !loesungen.length && !abgaben.length;
+    const sichern = knopf('💾 Korrekturpaket speichern', 'rel-btn', korrekturAlsDatei);
+    sichern.title =
+      'Lösungsdateien, Abgaben und alles bisher Bewertete in einer Datei – auf einem anderen Rechner laden und dort weitermachen. In diesem Browser wird von selbst gespeichert.';
+    sichern.disabled = loeschen.disabled;
     const schliessen = knopf('✕', 'aufgabe-close-btn', korrekturBeenden);
     schliessen.title = 'Korrektur beenden – gespeichert bleibt alles';
     const knoepfe = el('div', 'lk-kopf-knoepfe');
-    knoepfe.append(loeschen, schliessen);
+    knoepfe.append(sichern, loeschen, schliessen);
     const kopfSz = sz || (loesungen.length === 1 ? loesungen[0].sz : null);
     kopf.append(
       el('h3', '', kopfSz ? `📝 Korrektur: ${kopfSz.titel}` : '📝 Abgaben korrigieren'),
@@ -858,6 +949,12 @@
           `rel-btn${loesungen.length ? '' : ' primary'}`,
           dateiWaehlen,
         ),
+        el(
+          'p',
+          'lk-hinweis',
+          'Auf einem anderen Rechner angefangen? Dort „💾 Korrekturpaket speichern“, hier die Datei „….erm-korrekturpaket_….json“ laden.',
+        ),
+        knopf('⬆ Korrekturpaket laden', 'rel-btn', dateiWaehlen),
       );
     } else if (reiter === 2) {
       if (abgaben.length) {
@@ -1274,12 +1371,17 @@
 
   window.Pruefung = {
     ABGABE_FORMAT,
+    KORREKTUR_FORMAT,
+    // Datei, die in die Korrektur gehört, auch wenn sie woanders geöffnet wird
+    fuerKorrektur: (d) => [ABGABE_FORMAT, KORREKTUR_FORMAT].includes(d?.format),
     ABLAUF_MS,
     starten,
     beruehrt,
     abgeben,
     aufraeumen,
     pruefeAbgabe,
+    pruefeKorrektur,
+    korrekturDaten,
     loesungZu,
     punkteBerechnen,
     feedbackText,
