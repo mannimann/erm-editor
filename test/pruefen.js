@@ -1268,6 +1268,10 @@ pruefe('Korrektur: anders geschriebene Elemente zuordnen – danach zählen auch
   a.punkte.eigene = [];
   for (const nurFehler of [false, true])
     assert(Pruefung.feedbackText(a.punkte, nurFehler).includes(`✓ ${richtig} (geschrieben: „${richtig}x“)`), 'im Feedback');
+  assert.strictEqual(
+    Pruefung.feedbackText(a.punkte, true),
+    `Alles richtig\n✓ ${richtig} (geschrieben: „${richtig}x“)\n\nAnmerkung: Gut`,
+  );
   Pruefung.zuordnen(erm, a, key, null);
   assert(offene(a) > 3 && a.punkte.zusaetzlich.length > 0, 'aufgehoben');
 
@@ -1291,6 +1295,32 @@ pruefe('Korrektur: anders geschriebene Elemente zuordnen – danach zählen auch
     assert.strictEqual(offene(b), 0, `${datei}: ${zeilen(b).filter((z) => !z.ok).map((z) => z.text)}`);
     assert.strictEqual(namen(), vorher, 'Relationen der Abgabe unverändert');
   }
+});
+
+pruefe('Korrektur: „Alles richtig“ von Hand setzen und wieder aufheben', () => {
+  const sz = Szenario.pruefeSzenario(alsPruefung('uebung-1-hotel.json')).sz;
+  const state = ermLaden('uebung-1-hotel.json');
+  state.nodes.find((n) => n.type === 'entity').name = 'Falsch';
+  context.AppState = { state };
+  const p = Pruefung.punkteBerechnen(sz);
+  const haken = () => p.gruppen.flat().map((z) => z.ok).join();
+  const vorher = haken();
+  Pruefung.richtigSetzen(p, true);
+  assert.strictEqual(Pruefung.feedbackText(p, true), 'Alles richtig');
+  assert(!/✗/.test(Pruefung.feedbackText(p)), 'vollständiges Feedback ohne ✗');
+  p.kommentar = 'Weiter so';
+  p.eigene = [{ text: 'übersichtlich', ok: true }];
+  for (const nurFehler of [false, true])
+    assert(
+      Pruefung.feedbackText(p, nurFehler).endsWith('\n\nWeitere Punkte\n✓ übersichtlich\n\nAnmerkung: Weiter so'),
+      'eigene Punkte und Anmerkung auch bei „Alles richtig“',
+    );
+  p.zusaetzlich[0].an = true;
+  assert(/^Alles richtig\n\nZusätzlich im Modell\n• /.test(Pruefung.feedbackText(p, true)), 'Angehaktes bleibt');
+  p.gruppen[0][0].ok = false;
+  assert(!/Alles richtig/.test(Pruefung.feedbackText(p, true)), 'eine Zeile auf ✗');
+  Pruefung.richtigSetzen(p, false);
+  assert.strictEqual(haken(), vorher, 'wie vorher');
 });
 
 pruefe('Prüfung: Bild des ER-Modells aus dem Link wird geprüft und sicher gezeichnet', () => {

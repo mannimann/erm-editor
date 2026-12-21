@@ -4794,6 +4794,26 @@ body.korrektur-ziehen #korrektur-leiste {
   font-weight: 700;
 }
 
+button.korrektur-alles-richtig {
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.korrektur-alles-richtig.aus {
+  border-color: #475569;
+  background: transparent;
+  color: #cbd5e1;
+  font-weight: 400;
+}
+
+button.korrektur-alles-richtig:hover {
+  border-color: #86efac;
+}
+
 .korrektur-abschnitte [role='tab']:hover {
   background: rgba(148, 163, 184, 0.12);
   color: #fff;

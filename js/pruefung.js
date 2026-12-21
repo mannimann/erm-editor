@@ -423,9 +423,10 @@
     const altZeilen = alt.gruppen.flat();
     punkte.gruppen.flat().forEach((z, i) => {
       if (altZeilen[i] && altZeilen[i].ok !== vorher[i].ok) z.ok = altZeilen[i].ok;
+      if (altZeilen[i]?.warFalsch) z.warFalsch = true;
     });
     punkte.zusaetzlich.forEach((z) => (z.an = alt.zusaetzlich.some((x) => x.an && x.text === z.text)));
-    a.punkte = { ...punkte, eigene: alt.eigene, kommentar: alt.kommentar };
+    a.punkte = { ...punkte, eigene: alt.eigene, kommentar: alt.kommentar, richtig: alt.richtig };
     a.offen = offen;
   }
 
@@ -519,23 +520,33 @@
   const zeileText = (z) =>
     `${z.ok ? '✓' : '✗'} ${z.text}${z.zu ? ` (geschrieben: „${z.zu}“)` : ''}${!z.ok && z.fehlt ? ` – ${z.fehlt}` : ''}`;
 
-  // Alles ✓, auch die Namen, und nichts Zusätzliches im Modell
+  // Alles ✓ (auch durch Zuordnen) und nichts Zusätzliches im Modell – oder die Lehrkraft lässt es gelten (richtig)
+  const alleZeilen = (punkte) => [...punkte.gruppen.flat(), ...punkte.eigene];
   const allesRichtig = (punkte) =>
-    !punkte.zusaetzlich.length && [...punkte.gruppen.flat(), ...punkte.eigene].every((z) => z.ok && !z.zu);
+    (punkte.richtig || !punkte.zusaetzlich.length) && alleZeilen(punkte).every((z) => z.ok);
+
+  // „Alles richtig“ von Hand setzen oder aufheben; warFalsch merkt sich, welche Zeilen dann wieder ✗ werden
+  function richtigSetzen(punkte, an) {
+    punkte.richtig = an;
+    alleZeilen(punkte).forEach((z) => {
+      if (an && !z.ok) z.ok = z.warFalsch = true;
+      else if (!an && z.warFalsch) {
+        z.ok = false;
+        delete z.warFalsch;
+      }
+    });
+  }
 
   // nurFehler: je Gruppe nur der Stand („Entitätsklassen (3/3)“), die ✗-Zeilen und zugeordnete (anders geschriebene)
   // Elemente; eigene Punkte bleiben alle.
-  // Ist alles richtig, nur „Alles richtig“ (und die Anmerkung)
+  // Ist alles richtig, statt der Gruppen „Alles richtig“ und was anders geschrieben ist
   function feedbackText(punkte, nurFehler = false) {
-    const teile = [];
-    if (nurFehler && allesRichtig(punkte)) {
-      teile.push('Alles richtig');
-      if (punkte.kommentar.trim()) teile.push(`Anmerkung: ${punkte.kommentar.trim()}`);
-      return teile.join('\n\n');
-    }
-    punkte.gruppen.forEach((g) =>
-      teile.push([gruppenTitel(g), ...g.filter((z) => !nurFehler || !z.ok || z.zu).map(zeileText)].join('\n')),
-    );
+    const teile =
+      nurFehler && allesRichtig(punkte)
+        ? [['Alles richtig', ...punkte.gruppen.flat().filter((z) => z.zu).map(zeileText)].join('\n')]
+        : punkte.gruppen.map((g) =>
+            [gruppenTitel(g), ...g.filter((z) => !nurFehler || !z.ok || z.zu).map(zeileText)].join('\n'),
+          );
     const zusaetzlich = punkte.zusaetzlich.filter((z) => z.an);
     if (zusaetzlich.length) teile.push(['Zusätzlich im Modell', ...zusaetzlich.map((z) => `• ${z.text}`)].join('\n'));
     if (punkte.eigene.length) teile.push(['Weitere Punkte', ...punkte.eigene.map(zeileText)].join('\n'));
@@ -557,6 +568,7 @@
         ...(z?.fehlt && { fehlt: kurz(z.fehlt) }),
         ok: !!z?.ok,
         ...(z?.zu && { zu: kurz(z.zu) }),
+        ...(z?.warFalsch && { warFalsch: true }),
       }));
     const gruppen = p.gruppen.map(zeilen).filter((g) => g.length && g.every((z) => z.art));
     if (!gruppen.length) return null; // sonst gälte die Abgabe als „Alles richtig“
@@ -565,6 +577,7 @@
       zusaetzlich: (Array.isArray(p.zusaetzlich) ? p.zusaetzlich : []).map((z) => ({ text: kurz(z?.text), an: !!z?.an })),
       eigene: zeilen(p.eigene),
       kommentar: String(p.kommentar ?? ''),
+      ...(p.richtig && { richtig: true }),
     };
   }
 
@@ -1423,7 +1436,22 @@
     const reiter = el('div', 'korrektur-abschnitte');
     reiter.setAttribute('role', 'tablist');
     reiter.setAttribute('aria-orientation', 'vertical');
-    if (allesRichtig(punkte)) reiter.appendChild(el('div', 'korrektur-alles-richtig', '✓ Alles richtig'));
+    const richtig = allesRichtig(punkte);
+    if (richtig && !punkte.richtig) reiter.appendChild(el('div', 'korrektur-alles-richtig', '✓ Alles richtig'));
+    else {
+      const b = knopf(
+        richtig ? '✓ Alles richtig ✕' : 'Als alles richtig werten',
+        `korrektur-alles-richtig${richtig ? '' : ' aus'}`,
+        () => {
+          richtigSetzen(punkte, !richtig);
+          neuZeichnen();
+        },
+      );
+      b.title = richtig
+        ? 'Von dir gesetzt – Klick hebt es auf'
+        : 'Alle Zeilen auf ✓, Zusätzliches im Modell gelten lassen – lässt sich wieder aufheben';
+      reiter.appendChild(b);
+    }
     abschnitte.forEach((a, i) => {
       const b = knopf(a.titel, '', () => {
         korrektur.abschnitt = a.key;
@@ -1582,6 +1610,7 @@
     korrekturDaten,
     vergleichen,
     zuordnen,
+    richtigSetzen,
     loesungZu,
     punkteBerechnen,
     feedbackText,
